@@ -572,6 +572,19 @@ data:
   default.conf: |
     # Vitrine WordPress hebergee chez Topnet, publiee sous /fr/ (demande Karim 09/10/2026).
     # Membre = adresse IP litterale : aucune directive resolver necessaire.
+    # Vitrine WordPress HEBERGEE SUR TN (namespace vitrine, bascule du 28/10/2026) : le serveur
+    # de Topnet bannit l'IP de TN depuis le 22/10. Adresse = IP du service (comme l'upstream
+    # Topnet ci-dessous), pas son nom : si le namespace disparaissait, nginx demarrerait quand
+    # meme (503 de repli) au lieu de faire tomber tout le frontend a la resolution du nom.
+    # IP stable tant que le Service « wordpress » n'est pas recree (kubectl -n vitrine get svc).
+    upstream calypso_wp_local {
+        server 10.43.13.249:80;
+        keepalive 8;
+        keepalive_timeout 30s;
+        keepalive_requests 100;
+    }
+
+    # Ancienne origine (Topnet) : conservee pour revenir en arriere.
     upstream calypso_wordpress {
         server 41.226.27.20:443;
         keepalive 8;
@@ -595,8 +608,46 @@ data:
         gzip on;
         gzip_types text/plain text/css application/json application/javascript text/xml application/xml;
 
+        # ===== Referencement (demande SEO du 18/12/2026) =====
+        # Adresse officielle : https://www.belive-calypso.com. Le domaine nu renvoie vers www
+        # en gardant chemin et parametres ($request_uri). Seules les PAGES passent par ce nginx :
+        # /api, /hubs, /health et /mobile sont routes par Traefik directement vers leurs services,
+        # donc les integrations clientes qui appellent l API sur le domaine nu ne sont PAS
+        # redirigees (un POST redirige perdrait son corps). HTTP -> HTTPS reste fait par Traefik.
+        if ($host = belive-calypso.com) {
+            return 301 https://www.belive-calypso.com$request_uri;
+        }
+
+        # Accueil = vitrine francaise (decision de Slim du 18/12/2026). L assistant IA, qui
+        # occupait la racine pour les visiteurs tunisiens, reste servi a /assistant.
+        location = / {
+            return 301 https://www.belive-calypso.com/fr/$is_args$args;
+        }
+
+        # Anciennes adresses des pages de la vitrine sans /fr/ : une seule adresse par page.
+        # Liste = pages du sitemap WordPress (/fr/page-sitemap.xml, 18/12/2026) ; aucune ne
+        # correspond a une route de l application (app.routes.ts verifie).
+        location ~ ^/(tarifs|contact|fonctionnalites|cookies|calypso-auto|gestion-des-entretiens|logiciel-gestion-carburant|gestion-sinistres-automobiles|rapport-gestion-de-flotte)/?$ {
+            return 301 https://www.belive-calypso.com/fr/$1/$is_args$args;
+        }
+
+        # robots.txt : contenu fourni par le referenceur. Sans ce bloc, le repli SPA renvoyait
+        # index.html (HTML) a cette adresse.
+        location = /robots.txt {
+            default_type text/plain;
+            return 200 'User-agent: *
+    Allow: /fr/
+
+    Sitemap: https://www.belive-calypso.com/fr/sitemap_index.xml
+    ';
+        }
+
+        # Toutes les pages de l application sont exclues de l indexation (en-tete X-Robots-Tag,
+        # equivalent HTTP de la balise meta robots) mais restent accessibles. Pose ICI et dans
+        # /index.html, jamais au niveau server : la vitrine /fr/ en heriterait.
         # SPA fallback - route all requests to index.html
         location / {
+            add_header X-Robots-Tag "noindex" always;
             try_files $uri $uri/ /index.html;
         }
 
@@ -606,6 +657,7 @@ data:
         # (dashboard admin fige/vide) ou tombe en 404. Exact-match = priorite max,
         # s'applique aussi au fallback SPA (redirection interne try_files).
         location = /index.html {
+            add_header X-Robots-Tag "noindex" always;
             add_header Cache-Control "no-cache, no-store, must-revalidate";
             add_header Pragma "no-cache";
             expires -1;
@@ -619,60 +671,104 @@ data:
             return 301 /fr/;
         }
 
+        # Bloc /fr/ -> instance WordPress locale (namespace vitrine).
         # ^~ INDISPENSABLE : sans lui les .css/.js/.png sous /fr/ tomberaient dans la
         # location regex des actifs ci-dessous et seraient cherches sur le disque du pod.
+        # WordPress est installe a la RACINE de son pod alors que son adresse publique
+        # porte /fr (WP_HOME / WP_SITEURL) : on retire le prefixe avant de relayer.
         location ^~ /fr/ {
-            proxy_pass https://calypso_wordpress;
+            rewrite ^/fr/(.*)$ /$1 break;
+            proxy_pass http://calypso_wp_local;
             proxy_http_version 1.1;
             proxy_set_header Connection "";
 
-            # Host du visiteur, et non un nom en dur : le WordPress canonise lui-meme
-            # vers www par une 301. Ce rebond est VOULU — il place le visiteur sur le
-            # meme hote que les liens absolus de la vitrine, donc sur la meme origine.
-            # Sans lui, un visiteur arrive sur le domaine nu changerait d hote au
-            # premier clic : le referent serait reduit a l origine, le chemin /fr
-            # perdu, et le prospect francais recevrait le formulaire tunisien (mesure
-            # au navigateur le 10/10/2026). Le rebond disparaitra quand le WordPress
-            # aura le domaine nu pour adresse (reglage « home » chez Karim).
             proxy_set_header Host $host;
             proxy_set_header X-Forwarded-Host $host;
             # $remote_addr vaut 10.42.0.1 (passerelle du cluster) : l IP du visiteur
             # est dans l en-tete pose par Traefik, d ou $proxy_add_x_forwarded_for.
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
             proxy_set_header X-Real-IP $remote_addr;
-            # "https" en dur : $scheme vaut http ici, WordPress fabriquerait des URL
-            # http:// (contenu mixte, boucles de redirection).
+            # "https" en dur : $scheme vaut http ici (TLS termine par Traefik) ; sans cela
+            # WordPress fabrique des URL http:// (contenu mixte, boucles de redirection).
             proxy_set_header X-Forwarded-Proto https;
 
-            # Le certificat de l origine ne porte que *.topnet.tn : avec $host la
-            # verification echoue et tout /fr/ repond 502. Plesk choisit son vhost sur
-            # l en-tete Host, pas sur le SNI, donc epingler le SNI fonctionne.
-            proxy_ssl_server_name on;
-            proxy_ssl_name www.topnet.tn;
-            proxy_ssl_verify on;
-            proxy_ssl_verify_depth 3;
-            proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
-
-            # Origine a 0,6 ms de RTT : rien de legitime ne met 60 s.
+            # Origine locale : rapide, mais le tableau de bord et les envois sont plus lents.
             proxy_connect_timeout 3s;
-            proxy_send_timeout 15s;
-            proxy_read_timeout 15s;
+            proxy_send_timeout 60s;
+            proxy_read_timeout 120s;
             proxy_next_upstream off;
-
-            # La page d accueil pese 118 Ko : sans ces tampons, nginx ecrit ~86 Ko de
-            # fichier temporaire par visiteur sur le disque du noeud (deja a 79 %).
             proxy_buffer_size 16k;
             proxy_buffers 16 16k;
             client_max_body_size 64m;
 
-            # Le WordPress impose un HSTS d un an. Le certificat de TN expire le
-            # 2027-02-25 sans renouvellement automatique : un HSTS actif transformerait
-            # un oubli de renouvellement en panne non contournable.
+            # Pas de HSTS : le certificat de TN expire le 2027-02-25 sans renouvellement
+            # automatique, un HSTS transformerait un oubli en panne non contournable.
             proxy_hide_header Strict-Transport-Security;
 
             access_log /var/log/nginx/access.log fr_proxy;
             error_page 502 503 504 = @fr_indisponible;
         }
+
+        # XML-RPC : porte d attaque classique de WordPress (force brute par lots), inutile ici.
+        location = /fr/xmlrpc.php {
+            return 403;
+        }
+
+        # --- Ancien bloc Topnet (reference, desactive le 28/10/2026) ---
+    #OLD-TOPNET # ^~ INDISPENSABLE : sans lui les .css/.js/.png sous /fr/ tomberaient dans la
+    #OLD-TOPNET # location regex des actifs ci-dessous et seraient cherches sur le disque du pod.
+    #OLD-TOPNET location ^~ /fr/ {
+    #OLD-TOPNET proxy_pass https://calypso_wordpress;
+    #OLD-TOPNET proxy_http_version 1.1;
+    #OLD-TOPNET proxy_set_header Connection "";
+
+    #OLD-TOPNET # Host du visiteur, et non un nom en dur : le WordPress canonise lui-meme
+    #OLD-TOPNET # vers www par une 301. Ce rebond est VOULU — il place le visiteur sur le
+    #OLD-TOPNET # meme hote que les liens absolus de la vitrine, donc sur la meme origine.
+    #OLD-TOPNET # Sans lui, un visiteur arrive sur le domaine nu changerait d hote au
+    #OLD-TOPNET # premier clic : le referent serait reduit a l origine, le chemin /fr
+    #OLD-TOPNET # perdu, et le prospect francais recevrait le formulaire tunisien (mesure
+    #OLD-TOPNET # au navigateur le 10/10/2026). Le rebond disparaitra quand le WordPress
+    #OLD-TOPNET # aura le domaine nu pour adresse (reglage « home » chez Karim).
+    #OLD-TOPNET proxy_set_header Host $host;
+    #OLD-TOPNET proxy_set_header X-Forwarded-Host $host;
+    #OLD-TOPNET # $remote_addr vaut 10.42.0.1 (passerelle du cluster) : l IP du visiteur
+    #OLD-TOPNET # est dans l en-tete pose par Traefik, d ou $proxy_add_x_forwarded_for.
+    #OLD-TOPNET proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    #OLD-TOPNET proxy_set_header X-Real-IP $remote_addr;
+    #OLD-TOPNET # "https" en dur : $scheme vaut http ici, WordPress fabriquerait des URL
+    #OLD-TOPNET # http:// (contenu mixte, boucles de redirection).
+    #OLD-TOPNET proxy_set_header X-Forwarded-Proto https;
+
+    #OLD-TOPNET # Le certificat de l origine ne porte que *.topnet.tn : avec $host la
+    #OLD-TOPNET # verification echoue et tout /fr/ repond 502. Plesk choisit son vhost sur
+    #OLD-TOPNET # l en-tete Host, pas sur le SNI, donc epingler le SNI fonctionne.
+    #OLD-TOPNET proxy_ssl_server_name on;
+    #OLD-TOPNET proxy_ssl_name www.topnet.tn;
+    #OLD-TOPNET proxy_ssl_verify on;
+    #OLD-TOPNET proxy_ssl_verify_depth 3;
+    #OLD-TOPNET proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+
+    #OLD-TOPNET # Origine a 0,6 ms de RTT : rien de legitime ne met 60 s.
+    #OLD-TOPNET proxy_connect_timeout 3s;
+    #OLD-TOPNET proxy_send_timeout 15s;
+    #OLD-TOPNET proxy_read_timeout 15s;
+    #OLD-TOPNET proxy_next_upstream off;
+
+    #OLD-TOPNET # La page d accueil pese 118 Ko : sans ces tampons, nginx ecrit ~86 Ko de
+    #OLD-TOPNET # fichier temporaire par visiteur sur le disque du noeud (deja a 79 %).
+    #OLD-TOPNET proxy_buffer_size 16k;
+    #OLD-TOPNET proxy_buffers 16 16k;
+    #OLD-TOPNET client_max_body_size 64m;
+
+    #OLD-TOPNET # Le WordPress impose un HSTS d un an. Le certificat de TN expire le
+    #OLD-TOPNET # 2027-02-25 sans renouvellement automatique : un HSTS actif transformerait
+    #OLD-TOPNET # un oubli de renouvellement en panne non contournable.
+    #OLD-TOPNET proxy_hide_header Strict-Transport-Security;
+
+    #OLD-TOPNET access_log /var/log/nginx/access.log fr_proxy;
+    #OLD-TOPNET error_page 502 503 504 = @fr_indisponible;
+    #OLD-TOPNET }
 
         # Repli lisible si la machine de Topnet ne repond pas, au lieu du 502 nu.
         location @fr_indisponible {
@@ -690,6 +786,8 @@ data:
         # Uploaded files proxy (photos, documents) to .NET backend
         # ^~ ensures this takes precedence over regex location for static assets (.jpg, .png, etc.)
         location ^~ /uploads/ {
+            # Photos et documents des clients : jamais dans un moteur de recherche.
+            add_header X-Robots-Tag "noindex" always;
             proxy_pass http://gis-api:5000/uploads/;
             proxy_http_version 1.1;
             proxy_set_header Host $host;
@@ -795,6 +893,14 @@ data:
     server {
         listen 80;
         server_name _;
+        # TLS termine par Traefik : une 301 absolue partirait en http:// (aller-retour de plus).
+        absolute_redirect off;
+
+        # Adresse officielle avec www (demande SEO du 18/12/2026, comme frontend-nginx-config) :
+        # Traefik envoie /mobile directement ici, sans passer par le nginx du frontend.
+        if ($host = belive-calypso.com) {
+            return 301 https://www.belive-calypso.com$request_uri;
+        }
         root /usr/share/nginx/html;
         index index.html;
 
@@ -805,6 +911,9 @@ data:
         # Mobile app served under /mobile/ prefix
         # Files are deployed to /usr/share/nginx/html/mobile/ via BASE_HREF build arg
         location /mobile/ {
+            # Application : hors des moteurs de recherche (demande SEO du 18/12/2026), comme
+            # les pages de l application web (frontend-nginx-config).
+            add_header X-Robots-Tag "noindex" always;
             try_files $uri $uri/ /mobile/index.html;
 
             # Cache static assets (nested so try_files still applies)
