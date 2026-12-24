@@ -17,7 +17,7 @@ export const GRAVITES: Record<string, string> = { critical: 'Critique', error: '
 const SERVICES: Record<string, string> = { api: 'Serveur applicatif (API)', ingest: 'Réception des trames GPS', frontend: 'Navigateur' };
 /** Noms techniques les plus courants du contexte ; les autres s'affichent tels quels. */
 const CONTEXTE: Record<string, string> = {
-  route: 'Route', duree_ms: 'Durée (ms)', methode: 'Méthode HTTP', navigateur: 'Navigateur', logger: 'Module',
+  route: 'Route', duree_ms: 'Durée (ms)', methode: 'Méthode HTTP', statut: 'Statut HTTP', navigateur: 'Navigateur', logger: 'Module',
   protocol: 'Protocole', port: 'Port', peer: 'Adresse du boîtier', imei: 'IMEI', mat: 'MAT', payload: 'Trame reçue',
 };
 const FILTRE_INITIAL: SystemErrorFilter = { severity: 'grave', origin: '', hours: 24, resolved: false };

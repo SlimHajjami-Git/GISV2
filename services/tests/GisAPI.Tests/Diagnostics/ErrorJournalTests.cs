@@ -1,12 +1,14 @@
 using System.Security.Claims;
 using FluentAssertions;
 using GisAPI.Application.Features.Admin.ErrorJournal;
+using GisAPI.Controllers;
 using GisAPI.Diagnostics;
 using GisAPI.Domain.Entities;
 using GisAPI.Domain.Exceptions;
 using GisAPI.Middleware;
 using GisAPI.Tests.Common;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
@@ -183,6 +185,57 @@ public class ErrorJournalTests
         var parti = await Run(_ => throw new OperationCanceledException(), aborted: new CancellationToken(true));
         parti.Response.StatusCode.Should().Be(499);
         Recorded().Should().BeEmpty();
+    }
+
+    // ── Route ouverte sans session : le contenu envoyé ne doit pas pouvoir remplir la table ──
+
+    private List<ErrorEntry> Report(bool connecte, IEnumerable<ClientErrorDto> errors)
+    {
+        var identity = connecte ? new ClaimsIdentity(new[] { new Claim("companyId", "7") }, "test") : new ClaimsIdentity();
+        var controller = new ClientErrorsController(_journal)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identity) } }
+        };
+        controller.Report(new ClientErrorsRequest(errors.ToList()));
+        return Recorded();
+    }
+
+    private static readonly string[] Kinds = { "javascript", "chunk_load", "api_unreachable", "offline", "gateway_error", "inventé" };
+
+    /// <summary>Tout ce que l'appelant choisit varie à chaque envoi : type, message, écran, méthode, adresse, statut.</summary>
+    private static IEnumerable<ClientErrorDto> Varied() => Enumerable.Range(0, 300).Select(i =>
+    {
+        var mot = new string((char)('a' + i % 26), 1 + i / 26);
+        return new ClientErrorDto(Kinds[i % Kinds.Length], $"erreur {mot}", $"pile {mot}", $"/{mot}", mot, $"/api/{mot}", 500 + i, null);
+    });
+
+    [Fact]
+    public void Un_visiteur_anonyme_ne_peut_creer_que_cinq_lignes()
+    {
+        var anonymes = Report(connecte: false, Varied());
+        anonymes.Should().HaveCount(300, "chaque erreur est comptée");
+        anonymes.Select(e => e.Fingerprint).Distinct().Should().HaveCount(5);
+        anonymes.Should().NotContain(e => e.Severity == "critical");
+        anonymes[^1].Message.Should().StartWith("erreur ", "le dernier message reste lisible");
+
+        // Ni gonfler ni réécrire les lignes des utilisateurs connectés.
+        Report(connecte: true, Varied()).Select(e => e.Fingerprint).Should().NotIntersectWith(anonymes.Select(e => e.Fingerprint));
+    }
+
+    [Fact]
+    public void Un_utilisateur_connecte_garde_une_ligne_par_probleme()
+    {
+        ClientErrorDto Js(string message, string page) => new("javascript", message, null, page, null, null, null, null);
+        Report(connecte: true, new[] { Js("x is undefined", "/monitoring"), Js("x is undefined", "/monitoring"), Js("y is null", "/monitoring"), Js("x is undefined", "/rapports") })
+            .Select(e => e.Fingerprint).Distinct().Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task Une_methode_HTTP_inventee_ne_cree_pas_de_ligne()
+    {
+        foreach (var method in new[] { "GET", "POST", "ABC", "DEF", "GHI" })
+            await Run(c => { c.Request.Method = method; c.Response.StatusCode = 404; return Task.CompletedTask; });
+        Recorded().Select(e => e.Fingerprint).Distinct().Should().HaveCount(3, "GET, POST, et une seule ligne pour les inventées");
     }
 
     /// <summary>Constaté en réel : une colonne manquante donnait trois lignes pour une seule panne.</summary>

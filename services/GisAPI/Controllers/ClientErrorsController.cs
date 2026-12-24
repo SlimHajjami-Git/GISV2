@@ -17,7 +17,8 @@ public record ClientErrorsRequest([Required, MaxLength(10)] List<ClientErrorDto>
 /// Erreurs constatées par le navigateur (migration 070) : écrans qui plantent, et appels auxquels
 /// l'API n'a JAMAIS répondu — que le serveur, par définition, ne peut pas voir. Ouvert sans session :
 /// l'écran de connexion plante aussi. Débit plafonné (RateLimitPolicies), tailles bornées, société et
-/// utilisateur lus dans le jeton et jamais dans le corps.
+/// utilisateur lus dans le jeton et jamais dans le corps. Sans session, RIEN de ce qui est envoyé ne
+/// distingue deux lignes : une seule par type d'erreur, sinon n'importe qui remplirait la table.
 /// </summary>
 [ApiController]
 [Route("api/client-errors")]
@@ -48,7 +49,8 @@ public class ClientErrorsController : ControllerBase
             _ => (SystemErrorOrigins.Frontend, "javascript", SystemErrorSeverities.Error)
         };
         // Sans session, n'importe qui peut écrire ici : jamais une alerte critique sur sa seule parole.
-        if (severity == SystemErrorSeverities.Critical && User.Identity?.IsAuthenticated != true) severity = SystemErrorSeverities.Error;
+        var anonymous = User.Identity?.IsAuthenticated != true;
+        if (severity == SystemErrorSeverities.Critical && anonymous) severity = SystemErrorSeverities.Error;
 
         var now = DateTimeOffset.UtcNow;
         var at = e.OccurredAt is { } t ? new DateTimeOffset(t.ToUniversalTime()) : now;
@@ -57,7 +59,8 @@ public class ClientErrorsController : ControllerBase
         var page = ErrorSanitizer.PagePath(e.Page);
         var path = ErrorSanitizer.PagePath(e.Path);
         // Un appel sans réponse est UN problème, quels que soient l'adresse et l'écran.
-        var key = origin == SystemErrorOrigins.Network ? "" : $"{ErrorSanitizer.Normalize(e.Message)}|{ErrorSanitizer.Normalize(page)}";
+        var grouped = anonymous || origin == SystemErrorOrigins.Network;
+        var key = grouped ? "" : $"{ErrorSanitizer.Normalize(e.Message)}|{ErrorSanitizer.Normalize(page)}";
 
         return new ErrorEntry
         {
@@ -65,19 +68,21 @@ public class ClientErrorsController : ControllerBase
             Service = "frontend",
             Origin = origin,
             Code = code,
-            Component = origin == SystemErrorOrigins.Network ? "Appel de l'API" : page,
+            // Component, HttpMethod et HttpStatus entrent dans l'empreinte (ErrorEntry.WithKey).
+            Component = anonymous ? "Visiteur non connecté" : grouped ? "Appel de l'API" : page,
             Message = ErrorSanitizer.Clean(e.Message, 1000)!,
             Detail = ErrorSanitizer.Clean(e.Stack, 6000),
-            HttpMethod = origin == SystemErrorOrigins.Network ? null : Short(e.Method, 10),
+            HttpMethod = grouped ? null : Short(e.Method, 10),
             HttpPath = path,
-            HttpStatus = e.Status is > 0 ? e.Status : null,
+            HttpStatus = !anonymous && e.Status is > 0 ? e.Status : null,
             Page = page,
             CompanyId = ErrorJournalLoggerProvider.Claim(HttpContext, "companyId"),
             UserId = ErrorJournalLoggerProvider.Claim(HttpContext, ClaimTypes.NameIdentifier),
             Context = new()
             {
                 ["navigateur"] = Short(Request.Headers.UserAgent.ToString(), 300),
-                ["methode"] = Short(e.Method, 10)
+                ["methode"] = Short(e.Method, 10),
+                ["statut"] = anonymous && e.Status is > 0 ? e.Status.ToString() : null
             }
         }.WithKey(key).SeenAt(at);
     }

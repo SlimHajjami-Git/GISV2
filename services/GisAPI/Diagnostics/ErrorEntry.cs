@@ -35,13 +35,17 @@ public sealed class ErrorEntry
     [JsonPropertyName("first_seen_at")] public DateTimeOffset FirstSeenAt { get; private set; } = DateTimeOffset.UtcNow;
     [JsonPropertyName("last_seen_at")] public DateTimeOffset LastSeenAt { get; private set; } = DateTimeOffset.UtcNow;
 
+    // Le serveur accepte n'importe quel mot comme méthode HTTP : inventée, elle créerait une ligne par mot.
+    private static readonly HashSet<string> KnownMethods = new() { "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS" };
+
     /// <summary>
     /// Ce qui distingue deux problèmes : JAMAIS une valeur variable (identifiant, montant, date),
     /// sinon chaque occurrence créerait sa ligne.
     /// </summary>
     public ErrorEntry WithKey(string discriminant)
     {
-        var group = $"{Service}|{Origin}|{Code}|{Component}|{HttpMethod}|{HttpStatus}|{discriminant}";
+        var method = HttpMethod == null || KnownMethods.Contains(HttpMethod) ? HttpMethod : "?";
+        var group = $"{Service}|{Origin}|{Code}|{Component}|{method}|{HttpStatus}|{discriminant}";
         GroupKey = Hash(group);
         Fingerprint = Hash($"{group}|{DeviceId}|{DeviceUid}");
         return this;
