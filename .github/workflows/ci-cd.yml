@@ -79,9 +79,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Même version que services/gps-ingest-rust/Dockerfile (à changer ensemble) : nightly change
+      # chaque nuit et refuse désormais redis 0.25.4.
       - run: |
-          rustup toolchain install nightly --profile minimal
-          rustup default nightly
+          rustup toolchain install 1.90 --profile minimal
+          rustup default 1.90
       - run: cargo build --release
         working-directory: services/gps-ingest-rust
 
