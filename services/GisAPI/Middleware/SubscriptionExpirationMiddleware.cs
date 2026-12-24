@@ -31,6 +31,8 @@ public class SubscriptionExpirationMiddleware
         // régularisation : un client dont l'essai a expiré doit pouvoir acheter,
         // sinon le blocage est une impasse au lieu d'une invitation à payer.
         "/api/subscriptions",
+        // Remontée des erreurs du navigateur : l'écran de blocage peut planter, lui aussi.
+        "/api/client-errors",
         "/swagger",
         "/hub"
     };
@@ -104,6 +106,7 @@ public class SubscriptionExpirationMiddleware
 
         _logger.LogWarning("Blocked access for company {CompanyId}: subscription {Reason}", companyId, state.Reason);
 
+        context.Items[GisAPI.Diagnostics.ErrorJournal.ExpectedRefusalItem] = true;
         context.Response.StatusCode = 403;
         context.Response.ContentType = "application/json";
         await context.Response.WriteAsJsonAsync(new

@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using FluentValidation;
 using GisAPI.Application.Features.AiCredits;
+using GisAPI.Diagnostics;
 using GisAPI.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -25,8 +26,18 @@ public class ExceptionHandlingMiddleware
         {
             await _next(context);
         }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            // Le navigateur a quitté la page ou annulé l'appel : personne n'attend la réponse, et ce
+            // n'est pas une erreur du serveur (elle sortait en 500 dans les logs).
+            if (!context.Response.HasStarted) context.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+        }
         catch (Exception ex)
         {
+            // Réponse déjà partie : son statut ne se change plus. On rend l'exception d'origine, que
+            // « The response has already started » masquait.
+            if (context.Response.HasStarted) throw;
+            context.Items[ErrorJournal.ExceptionItem] = ex;
             await HandleExceptionAsync(context, ex);
         }
     }
@@ -65,6 +76,7 @@ public class ExceptionHandlingMiddleware
         {
             _logger.LogInformation("Crédit IA refusé ({Code}) : {Message}", aiCredit.Code, aiCredit.Message);
             context.Response.ContentType = "application/json";
+            context.Items[ErrorJournal.ExpectedRefusalItem] = true;
             context.Response.StatusCode = aiCredit.StatusCode;
             await context.Response.WriteAsync(JsonSerializer.Serialize(new
             {
@@ -130,7 +142,10 @@ public class ExceptionHandlingMiddleware
             )
         };
 
-        _logger.LogError(exception, "Exception occurred: {Message}", exception.Message);
+        // Seule une vraie panne est une erreur : une saisie refusée (400), une donnée absente (404) ou un
+        // droit manquant (403) sont des réponses normales, qui noyaient les 500 dans les logs.
+        var level = (int)statusCode >= 500 ? LogLevel.Error : LogLevel.Warning;
+        _logger.Log(level, exception, "Exception occurred: {Message} [{TraceId}]", exception.Message, context.TraceIdentifier);
 
         context.Response.ContentType = "application/json";
         context.Response.StatusCode = (int)statusCode;
@@ -139,7 +154,9 @@ public class ExceptionHandlingMiddleware
         {
             status = statusCode,
             message,
-            errors
+            errors,
+            // Référence affichée dans le détail du « Journal d'erreurs » et dans les logs.
+            traceId = context.TraceIdentifier
         };
 
         await context.Response.WriteAsync(JsonSerializer.Serialize(response, new JsonSerializerOptions
