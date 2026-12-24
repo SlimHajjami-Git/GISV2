@@ -317,6 +317,9 @@ interface NavItem {
     }
 
     .content-area { flex: 1; padding: 24px; overflow-y: auto; }
+    /* L'admin n'a pas de thème sombre : sans ceci, le .content-area global (shared.css) noircit le
+       fond en thème sombre et les titres, à l'encre foncée, deviennent illisibles. */
+    :host-context([data-theme="dark"]) .content-area { background: var(--adm-bg); }
     .content-shell { max-width: 1560px; margin: 0 auto; width: 100%; }
 
     @media (max-width: 1024px) {
