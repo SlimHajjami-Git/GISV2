@@ -34,6 +34,7 @@ public class DatabaseMaintenanceService
         new("geofence_events", "timestamp",   "Événements de zones"),
         new("device_events",   "created_at",  "Événements boîtiers"),
         new("vehicle_stops",   "created_at",  "Arrêts véhicules"),
+        new("system_errors",   "last_seen_at", "Journal d'erreurs"),
     };
 
     private readonly GisDbContext _context;

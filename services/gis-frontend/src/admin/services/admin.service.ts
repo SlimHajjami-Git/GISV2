@@ -148,6 +148,25 @@ export interface GpsDeviceDeletionResult {
   success: boolean; message: string; deleted: GpsDeviceDeletionRow[]; totalRows: number;
   vehicleDeleted: boolean; durationMs: number; imei?: string | null;
 }
+/** Un problème du journal d'erreurs (migration 070), répétitions regroupées. */
+export interface SystemErrorItem {
+  id: number; severity: string; service: string; origin: string; code: string; component: string | null;
+  message: string; httpMethod: string | null; httpPath: string | null; httpStatus: number | null;
+  companyId: number | null; companyName: string | null; deviceId: number | null; deviceUid: string | null;
+  mat: string | null; plate: string | null; responsible: string; affectedDevices: number; occurrences: number;
+  firstSeenAt: string; lastSeenAt: string; resolved: boolean; reopenedCount: number;
+}
+export interface SystemErrorDetail {
+  summary: SystemErrorItem;
+  diagnosis: { responsible: string; cause: string; action: string };
+  location: string | null; detail: string | null; page: string | null; traceIds: string[];
+  userId: number | null; userName: string | null; vehicleId: number | null; context: string | null; resolvedAt: string | null;
+}
+export interface SystemErrorSummary {
+  critical: number; errors: number; warnings: number; devices: number;
+}
+export interface SystemErrorFilter { severity: string; origin: string; hours: number; resolved: boolean; }
+
 /** Fiche boîtier telle que l'écran Admin › Boîtiers GPS la liste. */
 export interface AdminGpsDevice {
   deviceId: number; imei: string; mat?: string | null; companyId: number; companyName?: string | null;
@@ -1053,6 +1072,26 @@ export class AdminService {
     const query = pourSocieteId ? `?pourSociete=${pourSocieteId}` : '';
     return this.http.delete<{ message: string }>(
       `${this.apiUrl}/admin/gps-devices/${deviceId}${query}`, { headers: this.getHeaders() });
+  }
+
+  // ── Journal d'erreurs (migration 070) ──
+
+  getSystemErrors(f: SystemErrorFilter, page: number, pageSize: number): Observable<{ items: SystemErrorItem[]; total: number }> {
+    const params = new URLSearchParams({ severity: f.severity, hours: String(f.hours), resolved: String(f.resolved), page: String(page), pageSize: String(pageSize) });
+    if (f.origin) params.set('origin', f.origin);
+    return this.http.get<{ items: SystemErrorItem[]; total: number }>(`${this.apiUrl}/admin/errors?${params}`, { headers: this.getHeaders() });
+  }
+
+  getSystemErrorSummary(hours: number): Observable<SystemErrorSummary> {
+    return this.http.get<SystemErrorSummary>(`${this.apiUrl}/admin/errors/summary?hours=${hours}`, { headers: this.getHeaders() });
+  }
+
+  getSystemError(id: number): Observable<SystemErrorDetail> {
+    return this.http.get<SystemErrorDetail>(`${this.apiUrl}/admin/errors/${id}`, { headers: this.getHeaders() });
+  }
+
+  setSystemErrorResolved(id: number, resolved: boolean): Observable<void> {
+    return this.http.post<void>(`${this.apiUrl}/admin/errors/${id}/${resolved ? 'resolve' : 'reopen'}`, {}, { headers: this.getHeaders() });
   }
 
   // ── Écran Boîtiers GPS et suppression définitive (09/10/2026) ──

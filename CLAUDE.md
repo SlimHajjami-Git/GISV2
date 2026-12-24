@@ -251,6 +251,10 @@ de garde ; `settings.local.json` est personnel et ignoré par git.
 
 ## Pièges connus (une ligne chacun, détails dans l'historique git)
 
+- **Journal d'erreurs** (`/admin/errors`, table `system_errors`, migration 070) : alimenté seul par les
+  `LogError`/`LogCritical` .NET, les `warn!`/`error!` Rust et le navigateur. Rien à appeler, mais toujours passer
+  l'exception au logger. Les couples origine/code sont partagés entre `ErrorClassifier.cs`, `error_journal.rs` et
+  `ErrorDiagnosis.cs` : les changer ensemble. Jouer le SQL avant les pods API **et** ingest.
 - **Zoneless Angular 21** : `provideZoneChangeDetection()` en tête de `main.ts` est obligatoire ; sans lui
   l'écran se fige après un retour HTTP/`await` sans erreur console. Ne jamais le retirer.
 - La région (vitrine Europe `/fr`) se déduit du NOM DE DOMAINE (`environment.europeanHostnames`) ou du pays

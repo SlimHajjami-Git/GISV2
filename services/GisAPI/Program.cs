@@ -18,6 +18,14 @@ QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Journal d'erreurs (migration 070) : tout LogError/LogCritical de l'application, plus chaque requête
+// HTTP en échec (RequestJournalMiddleware), écrits en arrière-plan dans system_errors.
+var errorJournal = new GisAPI.Diagnostics.ErrorJournal();
+builder.Services.AddSingleton(errorJournal);
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddHostedService<GisAPI.Diagnostics.ErrorJournalWriter>();
+builder.Logging.AddProvider(new GisAPI.Diagnostics.ErrorJournalLoggerProvider(errorJournal));
+
 // Per-deployment default currency (ISO code) — mirrors the frontend's
 // environment.defaultCurrency. "TND" by default; the Algeria/Bougeo deployment
 // sets App__DefaultCurrency=DZD via its K8s configmap. Read once here so display
@@ -344,14 +352,16 @@ builder.Services.AddCors(options =>
         {
             policy.AllowAnyOrigin()
                   .AllowAnyHeader()
-                  .AllowAnyMethod();
+                  .AllowAnyMethod()
+                  .WithExposedHeaders(GisAPI.Middleware.RequestJournalMiddleware.HeaderName);
         }
         else
         {
             policy.WithOrigins(allowedOrigins)
                   .AllowAnyHeader()
                   .AllowAnyMethod()
-                  .AllowCredentials();
+                  .AllowCredentials()
+                  .WithExposedHeaders(GisAPI.Middleware.RequestJournalMiddleware.HeaderName);
         }
     });
 });
@@ -383,6 +393,10 @@ var app = builder.Build();
 // En-têtes de sécurité (DEF-051) : en tête du pipeline pour couvrir aussi les
 // erreurs, les refus 429, les fichiers /uploads et le hub SignalR.
 app.UseSecurityHeaders();
+
+// Journal des requêtes en échec : AVANT la gestion des exceptions, pour voir le statut définitif de
+// toutes les réponses, refus 403 et 429 compris. Pose aussi X-Correlation-Id.
+app.UseMiddleware<GisAPI.Middleware.RequestJournalMiddleware>();
 
 // Exception handling middleware
 app.UseExceptionHandling();

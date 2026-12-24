@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, provideZoneChangeDetection, LOCALE_ID } from '@angular/core';
+import { Component, ErrorHandler, OnInit, OnDestroy, provideZoneChangeDetection, LOCALE_ID } from '@angular/core';
 import { registerLocaleData } from '@angular/common';
 import localeFr from '@angular/common/locales/fr';
 import { bootstrapApplication } from '@angular/platform-browser';
@@ -7,6 +7,7 @@ import { provideRouter, RouterOutlet } from '@angular/router';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { routes } from './app.routes';
 import { authInterceptor } from './services/auth.interceptor';
+import { ReportingErrorHandler, errorReportingInterceptor } from './services/error-reporter.service';
 import { ToastContainerComponent } from './components/shared/toast-container.component';
 import { GuidedHelpComponent } from './components/shared/guided-help.component';
 import { NotificationToastService } from './services/notification-toast.service';
@@ -63,6 +64,9 @@ bootstrapApplication(App, {
     // pixel, seul le garde-fou est desarme.
     provideNoopAnimations(),
     provideRouter(routes),
-    provideHttpClient(withInterceptors([authInterceptor]))
+    // Journal d'erreurs (migration 070). L'intercepteur de remontée reste EN PREMIER : il ne voit
+    // que le résultat final, après le renouvellement de session d'authInterceptor.
+    { provide: ErrorHandler, useClass: ReportingErrorHandler },
+    provideHttpClient(withInterceptors([errorReportingInterceptor, authInterceptor]))
   ],
 });

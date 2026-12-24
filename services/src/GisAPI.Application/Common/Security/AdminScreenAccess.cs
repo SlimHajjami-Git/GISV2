@@ -113,6 +113,8 @@ public static class AdminScreenAccess
         R("POST", "/api/auth/(login|refresh|logout|change-password)", null),
         R("GET PUT", "/api/users/me(/.*)?", null),
         R("GET POST PUT", "/api/notifications(/.*)?", null),
+        // Erreurs de l'écran, remontées par le navigateur (migration 070) : écriture seule.
+        R("POST", "/api/client-errors", null),
         // Référentiel des marques et modèles (lecture seule, sans société) : formulaires véhicule.
         R("GET", "/api/brands(/.*)?", null),
 

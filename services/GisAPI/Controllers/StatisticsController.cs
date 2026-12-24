@@ -103,6 +103,7 @@ public class StatisticsController : ControllerBase
             .OrderBy(s => s.Date)
             .ToListAsync();
 
+        // DefaultIfEmpty : sans relevé sur la période, Average et Max levaient une exception (500).
         var summary = new
         {
             Vehicle = new { vehicle.Id, vehicle.Name, vehicle.Plate },
@@ -111,16 +112,16 @@ public class StatisticsController : ControllerBase
             TotalDrivingMinutes = dailyStats.Sum(s => s.DrivingTimeMinutes),
             TotalIdleMinutes = dailyStats.Sum(s => s.IdleTimeMinutes),
             TotalTrips = dailyStats.Sum(s => s.TripCount),
-            AverageSpeedKph = dailyStats.Average(s => s.AverageSpeedKph ?? 0),
-            MaxSpeedKph = dailyStats.Max(s => s.MaxSpeedKph ?? 0),
+            AverageSpeedKph = dailyStats.Select(s => s.AverageSpeedKph ?? 0).DefaultIfEmpty().Average(),
+            MaxSpeedKph = dailyStats.Select(s => s.MaxSpeedKph ?? 0).DefaultIfEmpty().Max(),
             TotalFuelConsumed = dailyStats.Sum(s => s.FuelConsumedLiters ?? 0),
-            AverageFuelEfficiency = dailyStats.Average(s => s.FuelEfficiencyKmPerLiter ?? 0),
+            AverageFuelEfficiency = dailyStats.Select(s => s.FuelEfficiencyKmPerLiter ?? 0).DefaultIfEmpty().Average(),
             TotalFuelCost = dailyStats.Sum(s => s.FuelCost ?? 0),
             TotalHarshBraking = dailyStats.Sum(s => s.HarshBrakingCount),
             TotalHarshAcceleration = dailyStats.Sum(s => s.HarshAccelerationCount),
             TotalOverspeeding = dailyStats.Sum(s => s.OverspeedingEvents),
             TotalAlerts = dailyStats.Sum(s => s.AlertCount),
-            AverageDriverScore = dailyStats.Average(s => s.DriverScore ?? 0),
+            AverageDriverScore = dailyStats.Select(s => s.DriverScore ?? 0).DefaultIfEmpty().Average(),
             DailyData = dailyStats
         };
 
@@ -181,14 +182,15 @@ public class StatisticsController : ControllerBase
                         s.Date <= DateOnly.FromDateTime(endDate.Value))
             .ToListAsync();
 
+        // DefaultIfEmpty : sans relevé sur la période, Average et Max levaient une exception (500).
         var summary = new
         {
             Driver = new { driver.Id, driver.Name, driver.Email },
             Period = new { StartDate = startDate, EndDate = endDate },
-            AverageOverallScore = scores.Average(s => s.OverallScore),
-            AverageSpeedingScore = scores.Average(s => s.SpeedingScore),
-            AverageBrakingScore = scores.Average(s => s.BrakingScore),
-            AverageAccelerationScore = scores.Average(s => s.AccelerationScore),
+            AverageOverallScore = scores.Select(s => s.OverallScore).DefaultIfEmpty().Average(),
+            AverageSpeedingScore = scores.Select(s => s.SpeedingScore).DefaultIfEmpty().Average(),
+            AverageBrakingScore = scores.Select(s => s.BrakingScore).DefaultIfEmpty().Average(),
+            AverageAccelerationScore = scores.Select(s => s.AccelerationScore).DefaultIfEmpty().Average(),
             TotalDistanceKm = scores.Sum(s => s.DistanceKm),
             TotalDrivingMinutes = scores.Sum(s => s.DrivingTimeMinutes),
             TotalSpeedingEvents = scores.Sum(s => s.SpeedingEvents),

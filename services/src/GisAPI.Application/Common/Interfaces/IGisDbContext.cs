@@ -101,6 +101,7 @@ public interface IGisDbContext
     DbSet<ApiToken> ApiTokens { get; }
     DbSet<ApiKey> ApiKeys { get; }   // clés d'automatisation (migration 069)
     DbSet<OnlinePayment> OnlinePayments { get; }
+    DbSet<SystemError> SystemErrors { get; }   // journal d'erreurs (migration 070)
 
     // Reservations / Emprunts
     DbSet<Reservation> Reservations { get; }

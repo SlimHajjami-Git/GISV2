@@ -317,6 +317,9 @@ interface NavItem {
     }
 
     .content-area { flex: 1; padding: 24px; overflow-y: auto; }
+    /* L'admin n'a pas de thème sombre : sans ceci, le .content-area global (shared.css) noircit le
+       fond en thème sombre et les titres, à l'encre foncée, deviennent illisibles. */
+    :host-context([data-theme="dark"]) .content-area { background: var(--adm-bg); }
     .content-shell { max-width: 1560px; margin: 0 auto; width: 100%; }
 
     @media (max-width: 1024px) {
@@ -396,6 +399,11 @@ export class AdminLayoutComponent implements OnInit {
       icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>',
       label: 'System Health',
       route: 'health'
+    },
+    {
+      icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>',
+      label: "Journal d'erreurs",
+      route: 'errors'
     },
     {
       icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
