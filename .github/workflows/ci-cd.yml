@@ -96,7 +96,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Per-deployment config — DZ uses Dinar algérien (DZD)
-        run: sed -i "s/defaultCurrency: 'TND'/defaultCurrency: 'DZD'/" services/gis-frontend/src/environments/environment.ts
+        run: |
+          sed -i "s/defaultCurrency: 'TND'/defaultCurrency: 'DZD'/" services/gis-frontend/src/environments/environment.ts
       - name: Build & roll out (frontend + api)
         run: |
           chmod +x k8s/update.sh
