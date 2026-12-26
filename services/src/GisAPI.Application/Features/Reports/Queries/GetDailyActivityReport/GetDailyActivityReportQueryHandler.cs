@@ -1,3 +1,4 @@
+using GisAPI.Application.Common;
 using GisAPI.Application.Common.Interfaces;
 using GisAPI.Application.Common.Security;
 using GisAPI.Domain.Entities;
@@ -81,6 +82,8 @@ public class GetDailyActivityReportQueryHandler : IRequestHandler<GetDailyActivi
                         p.RecordedAt >= dayStart &&
                         p.RecordedAt < dayEnd)
             .OrderBy(p => p.RecordedAt)
+            // Index seul : les trames du boîtier y sont contiguës (voir PositionColumns).
+            .SelectIndexedColumns()
             .ToListAsync(ct);
 
         if (!positions.Any())

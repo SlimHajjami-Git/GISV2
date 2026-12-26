@@ -219,13 +219,42 @@ public class GetMonthlyFleetReportQueryHandler : IRequestHandler<GetMonthlyFleet
         // Sample positions: 1 per ~3 minute window instead of loading ALL positions
         // (a month of 10-second data for 20 devices = 5M+ rows → OOM)
         // This takes positions in the first 10 seconds of every 3rd minute = ~18x reduction
-        return await _context.GpsPositions.AsNoTracking()
+        //
+        // Index SEUL (voir PositionColumns) : l'échantillonnage ne réduit pas les lectures, il ne filtre
+        // qu'APRÈS avoir lu chaque trame. En ligne complète, PostgreSQL allait chercher la page de CHAQUE
+        // trame du mois — de l'ordre de 3 minutes par boîtier sur le disque de TN, et ce rapport lit trois mois
+        // (le mois, le précédent, le même mois un an plus tôt) pour toute la flotte.
+        var positions = await _context.GpsPositions.AsNoTracking()
             .Where(p => deviceIds.Contains(p.DeviceId) &&
                         p.RecordedAt >= adjustedStart &&
                         p.RecordedAt < adjustedEnd &&
                         p.RecordedAt.Minute % 3 == 0 &&
                         p.RecordedAt.Second < 10)
+            .SelectIndexedColumns()
             .ToListAsync(ct);
+
+        // Consommation instantanée (boîtiers CAN/FMS) : absente de l'index couvrant, lue dans son index
+        // partiel idx_gps_positions_fms_rate (seules les trames qui la portent, quelques Mo).
+        var rates = await _context.GpsPositions.AsNoTracking()
+            .Where(p => deviceIds.Contains(p.DeviceId) &&
+                        p.RecordedAt >= adjustedStart &&
+                        p.RecordedAt < adjustedEnd &&
+                        p.FuelRateLPer100Km != null && p.FuelRateLPer100Km > 0 &&
+                        p.RecordedAt.Minute % 3 == 0 &&
+                        p.RecordedAt.Second < 10)
+            .Select(p => new { p.DeviceId, p.RecordedAt, p.FuelRateLPer100Km })
+            .ToListAsync(ct);
+
+        if (rates.Count > 0)
+        {
+            var rateByFrame = new Dictionary<(int, DateTime), decimal?>(rates.Count);
+            foreach (var r in rates) rateByFrame.TryAdd((r.DeviceId, r.RecordedAt), r.FuelRateLPer100Km);
+            foreach (var p in positions)
+                if (rateByFrame.TryGetValue((p.DeviceId, p.RecordedAt), out var rate))
+                    p.FuelRateLPer100Km = rate;
+        }
+
+        return positions;
     }
 
     // ==================== DÉPENSES RÉELLES ====================

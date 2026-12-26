@@ -1,3 +1,4 @@
+using GisAPI.Application.Common;
 using GisAPI.Application.Common.Interfaces;
 using GisAPI.Application.Common.Services;
 using GisAPI.Domain.Entities;
@@ -76,6 +77,9 @@ public class GetMileagePeriodReportQueryHandler : IRequestHandler<GetMileagePeri
                         p.RecordedAt >= startDate &&
                         p.RecordedAt < endDate)
             .OrderBy(p => p.RecordedAt)
+            // Index seul : un mois de trames en lecture de la ligne complète = des milliers de
+            // lectures disque éparpillées (voir PositionColumns).
+            .SelectIndexedColumns()
             .ToListAsync(ct);
 
         if (!positions.Any())
