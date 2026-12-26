@@ -13,7 +13,6 @@ import { AdminSubscriptionsComponent } from './pages/admin-subscriptions.compone
 import { AdminRolesComponent } from './pages/admin-roles.component';
 import { AdminCompanyDetailsComponent } from './pages/admin-company-details.component';
 import { AdminBrandsComponent } from './pages/admin-brands.component';
-import { AdminPartsComponent } from './pages/admin-parts.component';
 import { AdminNotificationsComponent } from './pages/admin-notifications.component';
 import { AdminMonitoringComponent } from './pages/admin-monitoring.component';
 import { AdminReportsComponent } from './pages/admin-reports.component';
@@ -40,7 +39,8 @@ export const adminRoutes: Routes = [
   { path: 'vehicles', component: AdminVehiclesComponent, canActivate: [AdminGuard] },
   { path: 'gps-devices', component: AdminGpsDevicesComponent, canActivate: [AdminGuard] },
   { path: 'brands', component: AdminBrandsComponent, canActivate: [AdminGuard] },
-  { path: 'parts', component: AdminPartsComponent, canActivate: [AdminGuard] },
+  // « Gestion des Pièces » retiré le 25/12/2026 (écran sans usage) ; ancien lien → tableau de bord.
+  { path: 'parts', redirectTo: 'dashboard', pathMatch: 'full' },
   { path: 'health', component: AdminHealthComponent, canActivate: [AdminGuard] },
   { path: 'features', component: AdminFeatureControlComponent, canActivate: [AdminGuard] },
   { path: 'estimates', component: AdminEstimatesComponent, canActivate: [AdminGuard] },
