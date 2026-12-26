@@ -594,6 +594,13 @@ data:
 
     # Journal dedie : le format "main" de l image ne dit rien de l amont, donc un 502
     # du WordPress serait indiscernable d une erreur locale.
+    # Domaine nu -> www en UNE redirection jusqu a la page finale (25/12/2026) : l accueil
+    # va droit a /fr/ au lieu de passer par www/ puis /fr/. Le reste garde chemin et parametres.
+    map $request_uri $calypso_apex_cible {
+        "~^/(?<apex_args>\?.*)?$"  /fr/$apex_args;
+        default                     $request_uri;
+    }
+
     log_format fr_proxy '$http_x_forwarded_for - [$time_local] "$request" $status '
                         '$body_bytes_sent up=$upstream_addr up_status=$upstream_status '
                         'up_time=$upstream_response_time rt=$request_time';
@@ -615,7 +622,14 @@ data:
         # donc les integrations clientes qui appellent l API sur le domaine nu ne sont PAS
         # redirigees (un POST redirige perdrait son corps). HTTP -> HTTPS reste fait par Traefik.
         if ($host = belive-calypso.com) {
-            return 301 https://www.belive-calypso.com$request_uri;
+            return 301 https://www.belive-calypso.com$calypso_apex_cible;
+        }
+
+        # Pages auteur de WordPress (25/12/2026) : sans contenu, et leur titre affichait
+        # l adresse e-mail du compte developpeur. ?author=N y menait aussi (enumeration
+        # des comptes). Teste sur l URI brute pour ne pas toucher aux filtres de wp-admin.
+        if ($request_uri ~ "^/fr/(index\.php)?\?(.*&)?author=") {
+            return 301 https://www.belive-calypso.com/fr/;
         }
 
         # Accueil = vitrine francaise (decision de Slim du 18/12/2026). L assistant IA, qui
@@ -640,6 +654,24 @@ data:
 
     Sitemap: https://www.belive-calypso.com/fr/sitemap_index.xml
     ';
+        }
+
+        # Plan du site (25/12/2026) : les outils (Search Console, referenceurs) le cherchent
+        # souvent a la racine ; le repli SPA y renvoyait la page HTML de l application.
+        # Un seul plan fait foi : celui de Yoast sous /fr/.
+        location ~ ^/(sitemap\.xml|sitemap_index\.xml|wp-sitemap\.xml)$ {
+            return 301 https://www.belive-calypso.com/fr/sitemap_index.xml;
+        }
+        location = /fr/sitemap.xml {
+            return 301 https://www.belive-calypso.com/fr/sitemap_index.xml;
+        }
+        location = /fr/wp-sitemap.xml {
+            return 301 https://www.belive-calypso.com/fr/sitemap_index.xml;
+        }
+
+        # Ancienne page d accueil de test (25/12/2026) : doublon de la vitrine.
+        location = /testacceuil {
+            return 301 https://www.belive-calypso.com/fr/;
         }
 
         # Toutes les pages de l application sont exclues de l indexation (en-tete X-Robots-Tag,
@@ -707,6 +739,11 @@ data:
 
             access_log /var/log/nginx/access.log fr_proxy;
             error_page 502 503 504 = @fr_indisponible;
+        }
+
+        # Archives auteur : voir le bloc ?author= plus haut.
+        location ^~ /fr/author/ {
+            return 301 https://www.belive-calypso.com/fr/;
         }
 
         # XML-RPC : porte d attaque classique de WordPress (force brute par lots), inutile ici.

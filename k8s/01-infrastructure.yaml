@@ -62,13 +62,16 @@ spec:
           volumeMounts:
             - name: postgres-data
               mountPath: /var/lib/postgresql/data
+          # Aligné sur TN (27/12/2026). shared_buffers = 2GB est réglé dans la base (ALTER SYSTEM,
+          # postgresql.auto.conf du volume), pas ici : la limite mémoire doit rester bien au-dessus
+          # (2 Go de cache partagé + connexions + cache disque), sinon PostgreSQL est tué faute de mémoire.
           resources:
             requests:
-              memory: "512Mi"
-              cpu: "250m"
+              memory: "3Gi"
+              cpu: "500m"
             limits:
-              memory: "1Gi"
-              cpu: "1000m"
+              memory: "6Gi"
+              cpu: "2000m"
           livenessProbe:
             exec:
               command: ["pg_isready", "-U", "postgres", "-d", "gis_v2"]
