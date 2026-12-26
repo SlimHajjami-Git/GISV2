@@ -117,6 +117,25 @@ export interface SystemUser {
   isOnline: boolean;
 }
 
+/** Une ligne de l'historique des connexions (GET /api/admin/users/{id}/logins). */
+export interface UserLoginEvent {
+  timestamp: string;
+  /** login, session, logout, login_failed ou impersonate. */
+  action: string;
+  description?: string | null;
+  ipAddress?: string | null;
+  userAgent?: string | null;
+}
+
+export interface UserLoginHistory {
+  userId: number;
+  logins30Days: number;
+  sessions30Days: number;
+  failures30Days: number;
+  distinctIps30Days: number;
+  events: UserLoginEvent[];
+}
+
 export interface CreateUserRequest {
   name: string;
   email: string;
@@ -876,6 +895,11 @@ export class AdminService {
         return of(undefined);
       })
     );
+  }
+
+  /** Historique des connexions d'un compte. Les erreurs remontent : l'écran les affiche. */
+  getUserLogins(id: number, limit = 200): Observable<UserLoginHistory> {
+    return this.http.get<UserLoginHistory>(`${this.apiUrl}/admin/users/${id}/logins?limit=${limit}`, { headers: this.getHeaders() });
   }
 
   getUsersByCompany(companyId: number): Observable<SystemUser[]> {

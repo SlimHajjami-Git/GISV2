@@ -4,6 +4,7 @@ using MediatR;
 using GisAPI.Application.Features.Admin.Users;
 using GisAPI.Application.Features.Admin.Users.Queries.GetAdminUsers;
 using GisAPI.Application.Features.Admin.Users.Queries.GetAdminUserById;
+using GisAPI.Application.Features.Admin.Users.Queries.GetAdminUserLogins;
 using GisAPI.Application.Features.Admin.Users.Queries.GetAdminUserStats;
 using GisAPI.Application.Features.Admin.Users.Commands.CreateAdminUser;
 using GisAPI.Application.Features.Admin.Users.Commands.UpdateAdminUser;
@@ -41,6 +42,15 @@ public class AdminUserController : ControllerBase
     {
         var user = await _mediator.Send(new GetAdminUserByIdQuery(id));
         return Ok(user);
+    }
+
+    /// <summary>Historique des connexions du compte (connexions, reprises de session, déconnexions,
+    /// refus, prises de POV), du plus récent au plus ancien, avec une synthèse sur 30 jours.</summary>
+    [HttpGet("{id}/logins")]
+    public async Task<ActionResult<AdminUserLoginHistoryDto>> GetUserLogins(int id, [FromQuery] int limit = 200)
+    {
+        var history = await _mediator.Send(new GetAdminUserLoginsQuery(id, limit), HttpContext.RequestAborted);
+        return Ok(history);
     }
 
     [HttpPost]

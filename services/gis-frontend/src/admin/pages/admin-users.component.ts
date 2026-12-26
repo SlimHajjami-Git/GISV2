@@ -5,8 +5,8 @@ import { Router } from '@angular/router';
 import { BehaviorSubject, Subject, combineLatest, forkJoin } from 'rxjs';
 import { map, takeUntil, finalize } from 'rxjs/operators';
 import { AdminLayoutComponent } from '../components/admin-layout.component';
-import { AdminService, SystemUser, Client, Role } from '../services/admin.service';
-import { trierParDerniereConnexion } from './admin-users.helpers';
+import { AdminService, SystemUser, Client, Role, UserLoginHistory } from '../services/admin.service';
+import { trierParDerniereConnexion, libelleConnexion, detailConnexion, decrireAppareil } from './admin-users.helpers';
 
 interface EditUserForm {
   name: string;
@@ -124,6 +124,12 @@ interface EditUserForm {
                         <polyline points="22,12 18,12 15,21 9,3 6,12 2,12"/>
                       </svg>
                     </button>
+                    <button class="action-btn logins" (click)="openLoginHistory(user)" title="Historique des connexions">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>
+                        <polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/>
+                      </svg>
+                    </button>
                     <button class="action-btn danger" *ngIf="!restreint" (click)="askDelete(user)" title="Supprimer">
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <polyline points="3 6 5 6 21 6"/>
@@ -225,6 +231,71 @@ interface EditUserForm {
                 </svg>
                 {{ saving ? 'Enregistrement…' : 'Enregistrer' }}
               </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Historique des connexions (25/12/2026) : connexions, reprises de session,
+             déconnexions, refus et prises de POV du compte, lus dans audit_logs. -->
+        <div class="popup-overlay" *ngIf="loginHistoryUser" (click)="closeLoginHistory()">
+          <div class="popup-container login-history-popup" (click)="$event.stopPropagation()">
+            <div class="popup-header">
+              <div class="header-title">
+                <div class="header-icon">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>
+                    <polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/>
+                  </svg>
+                </div>
+                <div>
+                  <h2>Historique des connexions</h2>
+                  <span class="header-sub">{{ loginHistoryUser.name }} · {{ loginHistoryUser.email }}<ng-container *ngIf="loginHistoryUser.companyName"> · {{ loginHistoryUser.companyName }}</ng-container></span>
+                </div>
+              </div>
+              <button class="close-btn" (click)="closeLoginHistory()" title="Fermer">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+              </button>
+            </div>
+
+            <div class="popup-body">
+              <div class="logins-state" *ngIf="loadingLogins">Chargement de l'historique…</div>
+              <div class="logins-state error" *ngIf="!loadingLogins && loginsError">{{ loginsError }}</div>
+
+              <ng-container *ngIf="!loadingLogins && !loginsError && loginHistory as h">
+                <div class="login-summary">
+                  <div class="summary-tile"><strong>{{ h.logins30Days }}</strong><span>Connexions</span></div>
+                  <div class="summary-tile"><strong>{{ h.sessions30Days }}</strong><span>Reprises de session</span></div>
+                  <div class="summary-tile" [class.alert]="h.failures30Days > 0"><strong>{{ h.failures30Days }}</strong><span>Connexions refusées</span></div>
+                  <div class="summary-tile"><strong>{{ h.distinctIps30Days }}</strong><span>Adresses IP</span></div>
+                </div>
+                <p class="logins-note">Synthèse sur les 30 derniers jours. Une reprise de session correspond à un retour avec une session encore valide (une par jour au plus).</p>
+
+                <div class="logins-state" *ngIf="h.events.length === 0">Aucune connexion enregistrée pour ce compte.</div>
+
+                <div class="logins-table-wrap" *ngIf="h.events.length > 0">
+                  <table class="logins-table">
+                    <thead>
+                      <tr><th>Date et heure</th><th>Événement</th><th>Adresse IP</th><th>Appareil</th><th>Détail</th></tr>
+                    </thead>
+                    <tbody>
+                      <tr *ngFor="let e of h.events; trackBy: trackLoginEvent">
+                        <td class="nowrap">{{ formatDateTime(e.timestamp) }}</td>
+                        <td><span class="evt" [ngClass]="'evt-' + e.action">{{ libelleConnexion(e.action) }}</span></td>
+                        <td class="mono">{{ e.ipAddress || '—' }}</td>
+                        <td class="device" [title]="e.userAgent || ''">{{ decrireAppareil(e.userAgent) }}</td>
+                        <td class="detail">{{ detailConnexion(e.action, e.description) || '—' }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p class="logins-note" *ngIf="h.events.length >= loginHistoryLimit">Seuls les {{ loginHistoryLimit }} événements les plus récents sont affichés.</p>
+              </ng-container>
+            </div>
+
+            <div class="popup-footer">
+              <button class="btn-secondary" (click)="closeLoginHistory()">Fermer</button>
             </div>
           </div>
         </div>
@@ -587,6 +658,66 @@ interface EditUserForm {
     .action-btn.view {
       background: rgba(8, 145, 178, 0.10);
       color: var(--adm-cyan-ink);
+    }
+
+    .action-btn.logins {
+      background: rgba(79, 70, 229, 0.10);
+      color: var(--adm-indigo);
+    }
+
+    /* Historique des connexions */
+    /* Sélecteur double : .popup-container (600 px) est déclaré plus bas avec la même spécificité. */
+    .popup-container.login-history-popup { max-width: 960px; }
+    .header-sub { display: block; margin-top: 2px; font-size: 12px; color: var(--adm-sub); }
+    .login-summary {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      padding: 20px 24px 8px;
+    }
+    .summary-tile {
+      background: var(--adm-track);
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .summary-tile strong { font-size: 22px; font-weight: 700; color: var(--adm-ink); font-variant-numeric: tabular-nums; }
+    .summary-tile span { font-size: 12px; color: var(--adm-sub); }
+    .summary-tile.alert strong { color: var(--adm-red); }
+    .logins-note { margin: 0; padding: 4px 24px 12px; font-size: 12px; color: var(--adm-sub); }
+    .logins-state { padding: 28px 24px; text-align: center; color: var(--adm-sub); font-size: 14px; }
+    .logins-state.error { color: var(--adm-red-ink); }
+    .logins-table-wrap { overflow-x: auto; padding: 0 24px 8px; }
+    .logins-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .logins-table th {
+      text-align: left;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--adm-sub);
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--adm-border);
+      position: sticky;
+      top: 0;
+      background: var(--adm-card);
+    }
+    .logins-table td { padding: 9px 8px; border-bottom: 1px solid var(--adm-border); color: var(--adm-ink); vertical-align: top; }
+    .logins-table tr:last-child td { border-bottom: none; }
+    .logins-table .nowrap { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .logins-table .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; white-space: nowrap; }
+    .logins-table .detail { color: var(--adm-sub); min-width: 220px; }
+    .logins-table .device { white-space: nowrap; }
+    .evt { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+    .evt-login { background: rgba(5, 150, 105, 0.12); color: var(--adm-green-ink); }
+    .evt-session { background: rgba(8, 145, 178, 0.12); color: var(--adm-cyan-ink); }
+    .evt-logout { background: rgba(100, 116, 139, 0.14); color: var(--adm-slate-ink); }
+    .evt-login_failed { background: rgba(220, 38, 38, 0.12); color: var(--adm-red-ink); }
+    .evt-impersonate { background: rgba(217, 119, 6, 0.14); color: var(--adm-amber-ink); }
+    @media (max-width: 640px) {
+      .login-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
 
     .action-btn:hover {
@@ -1081,6 +1212,16 @@ export class AdminUsersComponent implements OnInit, OnDestroy {
   saving = false;
   editError = '';
 
+  // Historique des connexions (ouvert par clic : l'état reste un simple champ)
+  readonly loginHistoryLimit = 200;
+  loginHistoryUser: SystemUser | null = null;
+  loginHistory: UserLoginHistory | null = null;
+  loadingLogins = false;
+  loginsError = '';
+  readonly libelleConnexion = libelleConnexion;
+  readonly detailConnexion = detailConnexion;
+  readonly decrireAppareil = decrireAppareil;
+
   // Delete confirmation
   userToDelete: SystemUser | null = null;
   deleteError = '';
@@ -1320,6 +1461,46 @@ export class AdminUsersComponent implements OnInit, OnDestroy {
         this.deleteError = err?.error?.message || 'Suppression impossible';
         this.cdr.detectChanges();
       }
+    });
+  }
+
+  openLoginHistory(user: SystemUser) {
+    this.loginHistoryUser = user;
+    this.loginHistory = null;
+    this.loginsError = '';
+    this.loadingLogins = true;
+    this.adminService.getUserLogins(user.id, this.loginHistoryLimit).pipe(takeUntil(this.destroy$)).subscribe({
+      next: (history) => {
+        // Réponse d'un compte refermé entre-temps : ignorée.
+        if (this.loginHistoryUser?.id !== user.id) return;
+        this.loginHistory = history;
+        this.loadingLogins = false;
+        this.cdr.detectChanges();
+      },
+      error: (err) => {
+        if (this.loginHistoryUser?.id !== user.id) return;
+        this.loginsError = err?.error?.message || 'Historique indisponible pour le moment.';
+        this.loadingLogins = false;
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  closeLoginHistory() {
+    this.loginHistoryUser = null;
+    this.loginHistory = null;
+    this.loadingLogins = false;
+    this.loginsError = '';
+  }
+
+  trackLoginEvent(index: number, e: { timestamp: string; action: string }) {
+    return `${e.timestamp}|${e.action}|${index}`;
+  }
+
+  formatDateTime(date: string | Date | undefined | null): string {
+    if (!date) return '—';
+    return new Date(date).toLocaleString('fr-FR', {
+      day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
     });
   }
 

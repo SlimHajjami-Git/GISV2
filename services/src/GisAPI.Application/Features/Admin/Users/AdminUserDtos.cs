@@ -36,3 +36,24 @@ public class CompanyUserCount
     public string CompanyName { get; set; } = string.Empty;
     public int UserCount { get; set; }
 }
+
+/// <summary>Historique des connexions d'un utilisateur (console admin, écran Users).</summary>
+public class AdminUserLoginHistoryDto
+{
+    public int UserId { get; set; }
+    public int Logins30Days { get; set; }
+    public int Sessions30Days { get; set; }
+    public int Failures30Days { get; set; }
+    public int DistinctIps30Days { get; set; }
+    public List<AdminUserLoginDto> Events { get; set; } = new();
+}
+
+public class AdminUserLoginDto
+{
+    public DateTime Timestamp { get; set; }
+    /// <summary>login, session, logout, login_failed ou impersonate.</summary>
+    public string Action { get; set; } = string.Empty;
+    public string? Description { get; set; }
+    public string? IpAddress { get; set; }
+    public string? UserAgent { get; set; }
+}
