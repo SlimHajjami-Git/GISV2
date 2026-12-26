@@ -29,6 +29,7 @@ using GisAPI.Application.Features.Admin.Subscriptions.Commands.UpdateSubscriptio
 using GisAPI.Application.Features.Admin.Subscriptions.Commands.DeleteSubscription;
 using GisAPI.Application.Features.Admin.Dashboard;
 using GisAPI.Application.Features.FleetManagement.SpeedLimits.Commands;
+using GisAPI.Application.Common;
 using GisAPI.Application.Common.FuelCalibration;
 using GisAPI.Application.Common.Interfaces;
 using GisAPI.Domain.Interfaces;
@@ -555,22 +556,10 @@ public class AdminController : ControllerBase
             .Select(v => v.GpsDevice!.Id)
             .ToList();
 
-        // Fetch latest position per device (batch query)
-        var latestPositions = new Dictionary<int, dynamic>();
-        foreach (var deviceId in deviceIds)
-        {
-            var pos = await _context.GpsPositions
-                .AsNoTracking()
-                .Where(p => p.DeviceId == deviceId)
-                .OrderByDescending(p => p.RecordedAt)
-                .Select(p => new {
-                    p.Id, p.Latitude, p.Longitude, p.SpeedKph, p.CourseDeg,
-                    p.IgnitionOn, p.RecordedAt, p.FuelRaw, p.TemperatureC,
-                    p.PowerVoltage, p.Address, p.OdometerKm
-                })
-                .FirstOrDefaultAsync();
-            if (pos != null) latestPositions[deviceId] = pos;
-        }
+        // Dernière trame de chaque boîtier en UNE requête (LATERAL). L'ancienne boucle lançait une
+        // requête par boîtier, l'une après l'autre : 858 allers-retours à chaque rafraîchissement du
+        // monitoring d'administration (TN, 25/12/2026), d'où un écran qui mettait des secondes à venir.
+        var latestPositions = await LatestPositions.LoadAsync(_context, deviceIds, HttpContext.RequestAborted);
 
         var result = vehicles.Select(v =>
         {
@@ -579,25 +568,25 @@ public class AdminController : ControllerBase
             var lastComm = v.GpsDevice?.LastCommunication;
             var isOnline = lastComm.HasValue && (DateTime.UtcNow - lastComm.Value).TotalMinutes < 30;
 
-            var ignitionOn = (bool?)(position?.IgnitionOn) ?? false;
-            var rawSpeed = (double?)(position?.SpeedKph) ?? 0.0;
+            var ignitionOn = position?.IgnitionOn ?? false;
+            var rawSpeed = position?.SpeedKph ?? 0.0;
 
             if (ignitionOn && rawSpeed <= 1 && position != null)
             {
-                var positionAge = (DateTime.UtcNow - (DateTime)position.RecordedAt).TotalMinutes;
+                var positionAge = (DateTime.UtcNow - position.RecordedAt).TotalMinutes;
                 if (positionAge > 10) ignitionOn = false;
             }
 
             var currentSpeed = ignitionOn ? Math.Round(rawSpeed) : 0.0;
 
             // fuel_raw → % selon fuel_sensor_mode (règle unique, voir FuelLevel).
-            var fuelRaw = (int?)position?.FuelRaw;
+            var fuelRaw = position?.FuelRaw;
             int? fuelLevel = fuelRaw.HasValue
                 ? FuelLevel.ToPercent(fuelRaw.Value, v.GpsDevice?.FuelSensorMode, v.FuelTankCapacity)
                 : null;
 
             // Temperature filter
-            var temperature = (short?)position?.TemperatureC;
+            var temperature = position?.TemperatureC;
             if (temperature.HasValue && (temperature.Value < -100 || temperature.Value > 200))
                 temperature = null;
 
