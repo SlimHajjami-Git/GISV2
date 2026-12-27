@@ -25,17 +25,19 @@ public class GetFuelPricingHistoryQueryHandler : IRequestHandler<GetFuelPricingH
             .Join(_context.FuelTypes,
                 fp => fp.FuelTypeId,
                 ft => ft.Id,
-                (fp, ft) => new FuelPricingDto(
-                    fp.Id,
-                    fp.FuelTypeId,
-                    ft.Name,
-                    fp.PricePerLiter,
-                    fp.EffectiveFrom,
-                    fp.EffectiveTo,
-                    fp.IsActive,
-                    fp.CreatedAt
-                ))
-            .OrderByDescending(fp => fp.EffectiveFrom)
+                (fp, ft) => new { fp, ft })
+            // Trier AVANT de construire le DTO : EF ne sait pas traduire un tri sur un record déjà projeté (500).
+            .OrderByDescending(x => x.fp.EffectiveFrom)
+            .Select(x => new FuelPricingDto(
+                x.fp.Id,
+                x.fp.FuelTypeId,
+                x.ft.Name,
+                x.fp.PricePerLiter,
+                x.fp.EffectiveFrom,
+                x.fp.EffectiveTo,
+                x.fp.IsActive,
+                x.fp.CreatedAt
+            ))
             .ToListAsync(cancellationToken);
 
         return pricings;

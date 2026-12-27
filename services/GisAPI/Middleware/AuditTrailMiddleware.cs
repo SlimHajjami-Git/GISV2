@@ -28,7 +28,9 @@ public class AuditTrailMiddleware
         // Téléphone du chauffeur : un lot de positions toutes les 30 s et le jeton de
         // notification ne sont pas des actions d'un utilisateur — ils noieraient
         // l'écran « Activité » (≈ 1 200 lignes par chauffeur et par jour).
-        "/api/driver-app/positions", "/api/devicetokens"
+        "/api/driver-app/positions", "/api/devicetokens",
+        // Erreurs remontées par le navigateur : elles ont leur propre journal (system_errors).
+        "/api/client-errors"
     };
 
     private readonly RequestDelegate _next;

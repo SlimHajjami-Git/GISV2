@@ -73,6 +73,14 @@ public class GpsTelemetryConsumer : BackgroundService
             try
             {
                 _connection = await factory.CreateConnectionAsync(stoppingToken);
+                // Le client se reconnecte seul et en SILENCE : sans ce message, RabbitMQ pouvait tomber
+                // (plus de temps réel ni d'alertes) sans laisser la moindre trace.
+                _connection.ConnectionShutdownAsync += (_, e) =>
+                {
+                    if (e.Initiator != ShutdownInitiator.Application)
+                        _logger.LogError(new RabbitMQ.Client.Exceptions.AlreadyClosedException(e), "Connexion RabbitMQ perdue");
+                    return Task.CompletedTask;
+                };
                 _channel = await _connection.CreateChannelAsync(cancellationToken: stoppingToken);
 
                 var exchange = _configuration["RabbitMQ:Exchange"] ?? "telemetry.raw";

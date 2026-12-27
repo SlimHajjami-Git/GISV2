@@ -223,6 +223,7 @@ public class PermissionMiddleware
         "/api/poi",
         "/api/routing",
         "/api/statistics",
+        "/api/client-errors",
     };
 
     /// <summary>
@@ -685,6 +686,7 @@ public class PermissionMiddleware
                     // Distinguish between a blocked report type vs a blocked module
                     var isReportTypeBlock = subscriptionRuleKey.StartsWith("/api/reports/", StringComparison.OrdinalIgnoreCase)
                         || string.Equals(subscriptionRuleKey, "/api/ai-chat/fleet-report", StringComparison.OrdinalIgnoreCase);
+                    context.Items[GisAPI.Diagnostics.ErrorJournal.ExpectedRefusalItem] = true;
                     context.Response.StatusCode = 403;
                     await context.Response.WriteAsJsonAsync(new
                     {

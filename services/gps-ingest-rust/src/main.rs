@@ -1,5 +1,6 @@
 mod config;
 mod db;
+mod error_journal;
 mod ports;
 mod publisher;
 mod redis_cache;
@@ -13,7 +14,8 @@ use dotenvy::dotenv;
 use sqlx::postgres::PgPoolOptions;
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::Mutex;
-use tracing::{info, warn, error, Level};
+use tracing::{info, warn, error, level_filters::LevelFilter};
+use tracing_subscriber::{prelude::*, Layer};
 
 use crate::ports::{TelemetryEventPublisher, TelemetryStore};
 use crate::services::daily_statistics::DailyStatisticsCalculator;
@@ -157,10 +159,16 @@ async fn push_command(
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    tracing_subscriber::fmt()
-        .with_max_level(Level::INFO)
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+    // Deux sorties indépendantes : la console, réglée par RUST_LOG comme avant, et le journal
+    // d'erreurs (migration 070), qui reçoit warn et error quel que soit RUST_LOG.
+    let (journal_layer, journal, journal_rx) = error_journal::channel();
+    let console = tracing_subscriber::EnvFilter::from_default_env()
+        .add_directive(format!("{}=off", error_journal::SPAN_TARGET).parse()?);
+    tracing_subscriber::registry()
+        .with(tracing_subscriber::fmt::layer().with_filter(console))
+        .with(journal_layer.with_filter(LevelFilter::WARN))
         .init();
+    error_journal::install_panic_hook();
 
     let command = parse_args();
 
@@ -181,7 +189,17 @@ async fn main() -> Result<()> {
         .connect(&database_url)
         .await?;
     info!("Connected to PostgreSQL successfully");
+    error_journal::spawn_writer(db_pool.clone(), journal_rx);
 
+    let result = run(command, db_pool).await;
+    if let Err(e) = &result {
+        error!(?e, "Service d'ingestion arrêté sur une erreur");
+    }
+    journal.flush().await;
+    result
+}
+
+async fn run(command: Command, db_pool: sqlx::PgPool) -> Result<()> {
     match command {
         Command::CalculateDaily => {
             // Calculate for yesterday
@@ -195,7 +213,8 @@ async fn main() -> Result<()> {
                 Err(e) => {
                     error!(?e, "Daily statistics calculation failed");
                     eprintln!("❌ Error: {}", e);
-                    std::process::exit(1);
+                    // Code de sortie 1, comme avant, mais après écriture du journal d'erreurs.
+                    return Err(e);
                 }
             }
         }
@@ -219,7 +238,8 @@ async fn main() -> Result<()> {
                 Err(e) => {
                     error!(?e, "Daily statistics calculation failed");
                     eprintln!("❌ Error: {}", e);
-                    std::process::exit(1);
+                    // Code de sortie 1, comme avant, mais après écriture du journal d'erreurs.
+                    return Err(e);
                 }
             }
         }

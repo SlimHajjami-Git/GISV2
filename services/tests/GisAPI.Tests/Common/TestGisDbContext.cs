@@ -104,6 +104,7 @@ public class TestGisDbContext : DbContext, IGisDbContext
     public DbSet<ApiToken> ApiTokens => Set<ApiToken>();
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();   // clés d'automatisation (migration 069)
     public DbSet<OnlinePayment> OnlinePayments => Set<OnlinePayment>();
+    public DbSet<SystemError> SystemErrors => Set<SystemError>();   // journal d'erreurs (migration 070)
 
     // Device Commands
     public DbSet<DeviceCommand> DeviceCommands => Set<DeviceCommand>();

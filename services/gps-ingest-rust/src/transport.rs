@@ -8,7 +8,7 @@ use tokio::{
     signal,
     sync::{mpsc, Mutex},
 };
-use tracing::{debug, error, info, warn};
+use tracing::{debug, error, info, warn, Instrument};
 
 use crate::{
     config::{AppConfig, ListenerConfig, TransportKind},
@@ -216,6 +216,9 @@ async fn run_tcp_listener(
         let services_clone = Arc::clone(&services);
         let redis_clone = redis_cache.clone();
         let cmd_senders_clone = Arc::clone(&command_senders);
+        // Toute erreur de cette connexion portera son protocole, son port, son adresse et, dès
+        // qu'il est connu, l'IMEI du boîtier (journal d'erreurs, migration 070).
+        let span = crate::error_journal::connection_span(&cfg.protocol, cfg.port, &peer_addr.to_string());
         tokio::spawn(async move {
             // Stateful binary / ASCII protocols dispatch to dedicated handlers
             // rather than squeezing their logic into the generic NEMS handler.
@@ -237,7 +240,7 @@ async fn run_tcp_listener(
             if let Err(err) = result {
                 error!(?err, "TCP connection handler exited with error");
             }
-        });
+        }.instrument(span));
         info!(protocol = %cfg.protocol, peer = %peer_addr, "Accepted TCP connection");
     }
 }
@@ -274,10 +277,19 @@ async fn run_udp_listener(
 
         // Only Noron protocol is supported via UDP for now
         if cfg.protocol == "noron" {
+            // Même contexte qu'en TCP pour le journal d'erreurs. Sans connexion, l'identité vient du
+            // paquet, ou d'un paquet précédent de la même adresse.
+            let span = crate::error_journal::connection_span(&cfg.protocol, cfg.port, &peer_str);
+            let connu = peer_device_map.lock().await.get(&peer_str).cloned();
+            async {
+            if let Some(uid) = connu {
+                crate::error_journal::identify_connection(&uid);
+            }
             let results = telemetry::noron::decode_buffer(&payload);
             for result in results {
                 match result {
                     Ok(telemetry::noron::NoronDecodeResult::Handshake { device_id }) => {
+                        crate::error_journal::identify_connection(&device_id);
                         // Store device ID in peer map
                         {
                             let mut map = peer_device_map.lock().await;
@@ -296,6 +308,7 @@ async fn run_udp_listener(
                             let map = peer_device_map.lock().await;
                             map.get(&peer_str).cloned().unwrap_or_else(|| device_id.clone())
                         };
+                        crate::error_journal::identify_connection(&resolved_uid);
 
                         if let Err(err) = route_noron_frame(
                             &resolved_uid,
@@ -318,6 +331,9 @@ async fn run_udp_listener(
                     }
                 }
             }
+            }
+            .instrument(span)
+            .await;
         } else {
             warn!(protocol = %cfg.protocol, "UDP not supported for this protocol");
         }
@@ -431,6 +447,7 @@ async fn handle_tcp_connection(
                             let mut map = connection_map.lock().await;
                             map.insert(peer_str.clone(), device_id.clone());
                         }
+                        crate::error_journal::identify_connection(&device_id);
                         // Send handshake ACK (same as GISV1 NR024TrackerShakeHandResp.ToBuffer())
                         if let Err(e) = writer.lock().await.write_all(&telemetry::noron::HANDSHAKE_ACK).await {
                             warn!(?e, "Failed to send Noron handshake ACK");
@@ -500,6 +517,7 @@ async fn handle_tcp_connection(
                                 if let Ok(Some(uid)) = database.get_device_uid_by_mat(mat).await {
                                     info!(peer = p.as_str(), mat = %mat, imei = %uid, "Resolved IMEI via MAT prefix (connection_map was empty)");
                                     let mut map = connection_map.lock().await;
+                                    crate::error_journal::identify_connection(&uid);
                                     map.insert(p.clone(), uid);
                                     break;
                                 }
@@ -905,6 +923,7 @@ async fn process_single_frame(
                     if !imei_annonce.is_empty() {
                         let mut map = connection_map.lock().await;
                         map.insert(peer.to_string(), imei_annonce.to_string());
+                        crate::error_journal::identify_connection(imei_annonce);
                     }
                 }
                 let imei = database.ingest_info_frame(protocol, &info).await?;
@@ -1113,7 +1132,10 @@ async fn process_single_frame(
 
                 // Skip frames without known IMEI
                 let resolved_uid = match resolved_uid {
-                    Some(uid) => uid,
+                    Some(uid) => {
+                        crate::error_journal::identify_connection(&uid);
+                        uid
+                    }
                     None => {
                         if let Some(peer) = peer_addr {
                             warn!(%peer, mat = ?mat_prefix, "Dropping frame - no IMEI learned and no valid MAT prefix");
@@ -1723,6 +1745,8 @@ async fn handle_teltonika_connection(
         }
     };
 
+    crate::error_journal::identify_connection(&imei);
+
     // Resolve the device in our database. Unknown IMEIs are still ACK'd —
     // operators commonly plug a new boitier before adding it to the fleet
     // table, and dropping the connection costs them a minute of confusion.
@@ -1908,6 +1932,7 @@ async fn handle_gt06_connection(
                 Ok(Some(decoded)) => {
                     match decoded.result {
                         telemetry::gt06::Gt06DecodeResult::Login { imei: new_imei, serial } => {
+                            crate::error_journal::identify_connection(&new_imei);
                             info!(peer = %peer_str, imei = %new_imei, "GT06 login received");
                             // ACK is mandatory — without it the device retries every few seconds.
                             let ack = telemetry::gt06::build_ack(telemetry::gt06::PROTO_LOGIN, serial);
@@ -2060,6 +2085,7 @@ async fn handle_coban_connection(
         for sentence in sentences {
             match telemetry::coban::parse_sentence(&sentence) {
                 Ok(telemetry::coban::TkDecodeResult::Login { imei: new_imei }) => {
+                    crate::error_journal::identify_connection(&new_imei);
                     info!(peer = %peer_str, imei = %new_imei, "Coban login received");
                     if let Err(e) = writer.write_all(telemetry::coban::LOGIN_ACK).await {
                         warn!(?e, peer = %peer_str, "Coban: failed to write LOAD ack");
@@ -2078,6 +2104,7 @@ async fn handle_coban_connection(
                         imei = Some(sentence_imei.clone());
                     }
                     let id = imei.clone().unwrap_or(sentence_imei);
+                    crate::error_journal::identify_connection(&id);
                     if let Err(err) = route_coban_frame(
                         &id, frame,
                         Arc::clone(&database),
@@ -2878,6 +2905,7 @@ async fn identifier_par_mat_seul(
                 let mut map = connection_map.lock().await;
                 map.insert(peer.to_string(), uid.clone());
             }
+            crate::error_journal::identify_connection(&uid);
             info!(peer = ?peer_addr, mat = ?mat, imei = %uid, "Boîtier identifié par le MAT de son AA00 (sans IMEI)");
         }
         Err(raison) => {

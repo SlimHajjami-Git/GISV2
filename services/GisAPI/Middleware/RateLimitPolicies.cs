@@ -89,6 +89,10 @@ public static class RateLimitPolicies
     public static bool IsPublicDeviceCheck(HttpContext c) =>
         c.Request.Path.StartsWithSegments("/api/devicecheck/status");
 
+    // Erreurs remontées par le navigateur (migration 070) : route ouverte sans session, une erreur
+    // pouvant précéder la connexion. Un écran qui plante en boucle, ou un tiers, ne doit pas remplir la base.
+    public static bool IsClientErrorReport(HttpContext c) => c.Request.Path.StartsWithSegments("/api/client-errors");
+
     public static void Configure(RateLimiterOptions options, IConfiguration configuration)
     {
         // For /api/assistant we apply a CHAINED limiter (both parts must pass): a per-IP
@@ -178,6 +182,28 @@ public static class RateLimitPolicies
                         _ => new FixedWindowRateLimiterOptions
                         {
                             PermitLimit = 400,
+                            Window = TimeSpan.FromMinutes(1),
+                            QueueLimit = 0
+                        })
+                    : RateLimitPartition.GetNoLimiter("open")),
+            // -0,2) erreurs du navigateur : 20 envois par minute et par IP, 120 par minute au total
+            PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
+                IsClientErrorReport(ctx)
+                    ? RateLimitPartition.GetFixedWindowLimiter(
+                        "clienterr:" + GisAPI.Controllers.AssistantController.ResolveClientIp(ctx),
+                        _ => new FixedWindowRateLimiterOptions
+                        {
+                            PermitLimit = 20,
+                            Window = TimeSpan.FromMinutes(1),
+                            QueueLimit = 0
+                        })
+                    : RateLimitPartition.GetNoLimiter("open")),
+            PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
+                IsClientErrorReport(ctx)
+                    ? RateLimitPartition.GetFixedWindowLimiter("clienterr-global",
+                        _ => new FixedWindowRateLimiterOptions
+                        {
+                            PermitLimit = 120,
                             Window = TimeSpan.FromMinutes(1),
                             QueueLimit = 0
                         })
