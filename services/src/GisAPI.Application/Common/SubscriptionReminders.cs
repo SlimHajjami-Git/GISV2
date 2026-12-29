@@ -1,111 +1,157 @@
-using System.Globalization;
 using GisAPI.Application.Features.Auth.Commands.Login;
 using GisAPI.Domain.Entities;
 
 namespace GisAPI.Application.Common;
 
 /// <summary>
-/// Rappels d'échéance envoyés au CLIENT, par e-mail et dans la cloche (préparation du
-/// paiement en ligne, 19/10/2026). Jusque-là seul le résumé quotidien des
-/// administrateurs de la plateforme existait : le client découvrait la fin de son
-/// abonnement quand l'accès se bloquait.
+/// Calendrier des relances d'abonnement de l'offre GPA (« Calypso GPA — Règles de gestion des
+/// abonnements », version validée du 29/12/2026, règles 1 à 14 et 16). Règle pure : quelle étape
+/// est due maintenant pour cette société, et quand ses données doivent être supprimées.
 ///
-/// <para>Seulement les sociétés en LIBRE-SERVICE (offre GPA) : les clients installés par
-/// Belive sont facturés par Belive. Trois étapes, une fois chacune par échéance :</para>
-/// <list type="bullet">
-///   <item><description>rappel : 7 jours avant l'échéance — 2 jours avant la fin d'un
-///     essai gratuit, qui ne dure que 7 jours (« 7 jours avant » tomberait le jour de
-///     l'inscription) ;</description></item>
-///   <item><description>échéance : le jour même, avec la date de suspension ;</description></item>
-///   <item><description>suspension : à la fin des 7 jours de grâce.</description></item>
-/// </list>
-/// <para>Chaque étape part le jour où elle tombe, ou le lendemain si le serveur était
-/// arrêté, JAMAIS en rattrapage : une mise en service n'envoie pas de rappels périmés.
-/// Les jours sont comptés comme <see cref="SubscriptionPolicy"/> (jour entamé = jour
-/// restant), donc comme l'écran Abonnement et le bandeau.</para>
+/// <para>Seulement les sociétés en LIBRE-SERVICE : les clients GPS sont facturés par Belive. Une
+/// société dont la suspension automatique est désactivée (compte de démonstration) n'est ni
+/// relancée, ni supprimée.</para>
+///
+/// <para>Les délais courent depuis l'échéance RÉELLE, en jours calendaires, à la date du client. Un
+/// envoi qui tombe le week-end passe au mardi : le précédent pour un rappel ou un dernier avis (il
+/// doit arriver avant l'événement), le suivant pour un avis ou une relance.</para>
+///
+/// <para>Une seule étape est due à la fois : la plus récente. Une étape manquée (panne) part donc
+/// encore tant que la suivante n'est pas atteinte ; ensuite elle est caduque et ne part jamais.</para>
 /// </summary>
 public static class SubscriptionReminders
 {
-    public const string Rappel = "rappel";
-    public const string Echeance = "echeance";
-    public const string Suspension = "suspension";
-
-    /// <summary>Type de la notification : préfixe + étape. Sert aussi à n'envoyer chaque étape qu'une fois.</summary>
+    /// <summary>Type de la notification dans la cloche : préfixe + étape.</summary>
     public const string NotificationTypePrefix = "subscription_reminder_";
-
-    /// <summary>Type d'e-mail : libellé « Abonnement » et bouton « Renouveler mon abonnement » (EmailService).</summary>
-    public const string EmailType = "subscription_reminder";
-
     public const string ActionUrl = "/subscription";
 
-    /// <summary>Jours avant l'échéance du rappel (abonnement, essai gratuit).</summary>
-    public const int RappelDays = 7;
-    public const int RappelTrialDays = 2;
+    public const int TrialRetentionDays = 30;
+    public const int PaidRetentionDays = 90;
 
-    private static readonly CultureInfo Fr = CultureInfo.GetCultureInfo("fr-FR");
+    public const string TrialEndsSoon = "essai_j-1";
+    public const string TrialEnded = "essai_j";
+    public const string TrialFollowUp1 = "essai_j+7";
+    public const string TrialFollowUp2 = "essai_j+21";
+    public const string TrialLastNotice = "essai_j+27";
 
-    public record Reminder(string Step, string Title, string Message, string Priority, DateTime ExpiresAtUtc);
+    public const string RenewalIn7Days = "abonnement_j-7";
+    public const string RenewalTomorrow = "abonnement_j-1";
+    public const string Expired = "abonnement_j";
+    public const string Suspended = "abonnement_j+7";
+    public const string FollowUp1 = "abonnement_j+15";
+    public const string FollowUp2 = "abonnement_j+30";
+    public const string FollowUp3 = "abonnement_j+60";
+    public const string LastNotice = "abonnement_j+83";
 
-    /// <summary>
-    /// Essai gratuit : offre en libre-service, rien n'a jamais été réglé, et l'échéance a
-    /// la taille d'un essai (31 jours au plus depuis le départ) — sans cette borne, un
-    /// client GPA installé à la main avec un an d'échéance (règlements hors application)
-    /// serait étiqueté « essai » à vie. Même règle que l'écran Abonnement.
-    /// </summary>
-    public static bool IsTrial(Societe s) =>
-        LoginCommandHandler.IsSelfServiceSubscription(s)
-        && s.LastPaymentAt == null
-        && s.SubscriptionExpiresAt.HasValue
-        && (s.SubscriptionExpiresAt.Value - s.SubscriptionStartedAt).TotalDays <= 31;
+    public const string PaymentConfirmed = "paiement_confirme";
+    public const string PaymentRefused = "paiement_refuse";
 
-    public static Reminder? Due(Societe s, DateTime nowUtc) => Due(s, nowUtc, TimeZoneInfo.Local);
+    /// <param name="PrecedingTuesday">Week-end : mardi précédent (vrai) ou suivant (faux).</param>
+    /// <param name="WaitsForEvent">
+    /// L'étape ANNONCE un changement d'état (fin, suspension) : jamais envoyée avant qu'il ait eu
+    /// lieu. Un essai commencé à 15 h finit à 15 h, l'avis de 9 h serait faux.
+    /// </param>
+    private sealed record Step(string Kind, int OffsetDays, bool PrecedingTuesday, bool WaitsForEvent = false);
 
-    /// <summary>L'étape à envoyer aujourd'hui pour cette société, ou null.</summary>
-    public static Reminder? Due(Societe s, DateTime nowUtc, TimeZoneInfo readZone)
+    private static readonly Step[] TrialSteps =
     {
-        if (!LoginCommandHandler.IsSelfServiceSubscription(s)) return null;
+        new(TrialEndsSoon, -1, true),
+        new(TrialEnded, 0, false, WaitsForEvent: true),
+        new(TrialFollowUp1, 7, false),
+        new(TrialFollowUp2, 21, false),
+        new(TrialLastNotice, 27, true),
+    };
 
-        var state = SubscriptionPolicy.Evaluate(s, nowUtc, readZone);
+    private static readonly Step[] PaidSteps =
+    {
+        new(RenewalIn7Days, -7, true),
+        new(RenewalTomorrow, -1, true),
+        new(Expired, 0, false, WaitsForEvent: true),
+        new(Suspended, SubscriptionPolicy.GraceDays, false, WaitsForEvent: true),
+        new(FollowUp1, 15, false),
+        new(FollowUp2, 30, false),
+        new(FollowUp3, 60, false),
+        new(LastNotice, 83, true),
+    };
+
+    public static bool IsLastNotice(string kind) => kind is TrialLastNotice or LastNotice;
+
+    /// <summary>L'étape due et l'échéance (UTC) à laquelle elle se rapporte.</summary>
+    public record DueStep(string Kind, DateTime ExpiresAtUtc, bool Trial, DateTime DeletionAtUtc, int? GraceDaysLeft);
+
+    public static TimeZoneInfo ZoneOf(Societe s) => QuietHoursPolicy.ResolveTimeZone(s.Settings?.Timezone);
+
+    /// <summary>Le cycle automatique s'applique-t-il à cette société (règle n°17) ?</summary>
+    public static bool InScope(Societe s) =>
+        LoginCommandHandler.IsSelfServiceSubscription(s) && s.AutoSuspendEnabled;
+
+    /// <summary>Restitution des données demandée et pas encore traitée : la suppression attend.</summary>
+    public static bool RestitutionInProgress(Societe s) =>
+        s.DataRestitutionRequestedAt != null && s.DataRestitutionClosedAt == null;
+
+    /// <summary>Date de suppression des données métier : J+30 après un essai, J+90 après un abonnement payé.</summary>
+    public static DateTime DeletionAt(DateTime expiresAtUtc, bool trial) =>
+        expiresAtUtc.AddDays(trial ? TrialRetentionDays : PaidRetentionDays);
+
+    /// <summary>Données déjà supprimées pour le cycle en cours (un renouvellement ouvre un nouveau cycle).</summary>
+    public static bool IsPurged(Societe s) =>
+        s.DataPurgedAt != null && s.SubscriptionExpiresAt != null && s.DataPurgedAt >= s.SubscriptionExpiresAt;
+
+    /// <summary>Envoi permis maintenant : du lundi au vendredi, aux heures de bureau du client.</summary>
+    public static bool InSendingWindow(DateTime nowUtc, TimeZoneInfo zone, SubscriptionLifecycleOptions options)
+    {
+        var local = TimeZoneInfo.ConvertTimeFromUtc(nowUtc, zone);
+        return local.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)
+               && local.Hour >= options.SendHour && local.Hour < options.LastSendHour;
+    }
+
+    /// <summary>L'étape due à cet instant, ou null. Ne regarde PAS <see cref="InSendingWindow"/>.</summary>
+    public static DueStep? Due(Societe s, DateTime nowUtc, SubscriptionLifecycleOptions options, TimeZoneInfo? readZone = null)
+    {
+        if (!InScope(s) || IsPurged(s)) return null;
+
+        var state = SubscriptionPolicy.Evaluate(s, nowUtc, readZone ?? TimeZoneInfo.Local);
         // Suspension ou résiliation par Belive : rien à rappeler au client.
-        if (state.Reason is "suspended" or "cancelled") return null;
-        if (state.ExpiresAt is not DateTime expires || state.DaysRemaining is not int days) return null;
+        if (state.Reason is "suspended" or "cancelled" || state.ExpiresAt is not DateTime expires) return null;
 
-        var trial = IsTrial(s);
-        var zone = QuietHoursPolicy.ResolveTimeZone(s.Settings?.Timezone);
-        string Date(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(utc, zone).ToString("d MMMM yyyy", Fr);
-        var what = trial ? "Votre essai gratuit" : "Votre abonnement";
-        var renew = trial ? "choisir une formule" : "le renouveler";
+        var trial = SubscriptionPolicy.IsTrial(s);
+        var deletion = DeletionAt(expires, trial);
+        if (nowUtc >= deletion) return null;
 
-        var rappel = trial ? RappelTrialDays : RappelDays;
-        if (state.Reason == "expiring" && (days == rappel || days == rappel - 1))
-            return new Reminder(Rappel,
-                $"{what} se termine le {Date(expires)}",
-                trial
-                    ? "Pour continuer sans interruption et garder vos données, choisissez une formule depuis l'écran Abonnement."
-                    : "Pour continuer sans interruption, renouvelez-le avant cette date depuis l'écran Abonnement.",
-                "normal", expires);
+        var zone = ZoneOf(s);
+        // La plus récente ; à égalité (dernier avis avancé au mardi où tombe aussi une relance
+        // reportée), la dernière du calendrier : le client ne reçoit pas deux e-mails à la fois.
+        var step = (trial ? TrialSteps : PaidSteps)
+            .Where(x => ScheduledAt(x, expires, zone, options) <= nowUtc)
+            .OrderBy(x => ScheduledAt(x, expires, zone, options)).ThenBy(x => x.OffsetDays)
+            .LastOrDefault();
+        if (step == null) return null;
 
-        // Échue depuis moins de deux jours (DaysRemaining vaut 0 puis -1).
-        if (state.Reason is "grace" or "expired" && (days == 0 || days == -1))
-            return new Reminder(Echeance,
-                trial ? "Votre essai gratuit est terminé" : "Votre abonnement est arrivé à échéance",
-                s.AutoSuspendEnabled
-                    ? $"Il vous reste {SubscriptionPolicy.GraceDays} jours pour {renew}. Passé ce délai, l'accès de "
-                      + $"votre société sera suspendu le {Date(expires.AddDays(SubscriptionPolicy.GraceDays))}. "
-                      + "Rendez-vous sur l'écran Abonnement."
-                    : $"Pour continuer à utiliser l'application, pensez à {renew} depuis l'écran Abonnement.",
-                "high", expires);
+        // L'état réel doit correspondre à ce que dit le message : jamais « se termine demain »
+        // quand c'est fini, ni « suspendu » quand l'accès est ouvert.
+        var coherent = step.OffsetDays < 0 ? state.Reason == "expiring"
+            : step.Kind == Expired ? state.Reason == "grace"
+            : state.IsBlocked;
+        if (!coherent) return null;
 
-        // Grâce écoulée : bloquée depuis moins de deux jours (DaysRemaining -7 puis -8).
-        if (state.IsBlocked && state.Reason == "expired"
-            && (days == -SubscriptionPolicy.GraceDays || days == -SubscriptionPolicy.GraceDays - 1))
-            return new Reminder(Suspension,
-                "L'accès de votre société est suspendu",
-                $"{what} a pris fin le {Date(expires)} et le délai de {SubscriptionPolicy.GraceDays} jours est écoulé. "
-                + (trial ? "Choisissez une formule" : "Renouvelez votre abonnement")
-                + " depuis l'écran Abonnement : l'accès sera rétabli dès la validation de votre règlement.",
-                "high", expires);
+        // Restitution en cours : la suppression est reportée, les messages qui l'annoncent seraient faux.
+        if (step.OffsetDays > 0 && RestitutionInProgress(s)) return null;
 
-        return null;
+        return new DueStep(step.Kind, expires, trial, deletion, state.GraceDaysLeft);
+    }
+
+    /// <summary>Instant d'envoi prévu (UTC) : l'heure d'envoi du client, décalée au mardi le week-end.</summary>
+    private static DateTime ScheduledAt(Step step, DateTime expiresUtc, TimeZoneInfo zone, SubscriptionLifecycleOptions options)
+    {
+        var day = TimeZoneInfo.ConvertTimeFromUtc(expiresUtc, zone).Date.AddDays(step.OffsetDays);
+        day = day.DayOfWeek switch
+        {
+            DayOfWeek.Saturday => day.AddDays(step.PrecedingTuesday ? -4 : 3),
+            DayOfWeek.Sunday => day.AddDays(step.PrecedingTuesday ? -5 : 2),
+            _ => day
+        };
+        var at = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(day.AddHours(options.SendHour), DateTimeKind.Unspecified), zone);
+        var eventAt = expiresUtc.AddDays(step.OffsetDays);
+        return step.WaitsForEvent && eventAt > at ? eventAt : at;
     }
 }

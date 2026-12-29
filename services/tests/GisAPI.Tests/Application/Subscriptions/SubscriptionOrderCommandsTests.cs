@@ -238,7 +238,6 @@ public class SubscriptionOrderCommandsTests
         var createHandler = CreateHandler(context, tenant);
         var order = await createHandler.Handle(new CreateSubscriptionOrderCommand(GpaPlanId, "yearly"), CancellationToken.None);
 
-        var expiryBefore = (await context.Societes.FindAsync(CompanyId))!.SubscriptionExpiresAt!.Value;
 
         var confirmHandler = new ConfirmSubscriptionOrderCommandHandler(
             context, tenant.Object, RealRenewMediator(context).Object,
@@ -248,8 +247,8 @@ public class SubscriptionOrderCommandsTests
         confirmed.Status.Should().Be("confirmed");
 
         var societe = await context.Societes.FindAsync(CompanyId);
-        // L'échéance est prolongée depuis l'échéance COURANTE (encore future), pas depuis aujourd'hui.
-        societe!.SubscriptionExpiresAt.Should().BeCloseTo(expiryBefore.AddDays(365), TimeSpan.FromMinutes(1));
+        // Premier abonnement : il démarre au règlement, l'essai en cours ne s'ajoute pas (règle n°18).
+        societe!.SubscriptionExpiresAt.Should().BeCloseTo(DateTime.UtcNow.AddYears(1), TimeSpan.FromMinutes(1));
         societe.SubscriptionStatus.Should().Be("active");
         societe.LastPaymentAt.Should().NotBeNull();
         societe.BillingCycle.Should().Be("yearly");
@@ -312,7 +311,6 @@ public class SubscriptionOrderCommandsTests
         var (context, tenant) = SetupContext();
         var order = await CreateHandler(context, tenant)
             .Handle(new CreateSubscriptionOrderCommand(GpaPlanId, "yearly"), CancellationToken.None);
-        var expiryBefore = (await context.Societes.FindAsync(CompanyId))!.SubscriptionExpiresAt!.Value;
         var renew = RealRenewMediator(context);
         var handler = new ConfirmSubscriptionOrderCommandHandler(
             context, tenant.Object, renew.Object, Mock.Of<ILogger<ConfirmSubscriptionOrderCommandHandler>>());
@@ -324,7 +322,7 @@ public class SubscriptionOrderCommandsTests
         again.Status.Should().Be("confirmed");
         renew.Verify(m => m.Send(It.IsAny<RenewSubscriptionCommand>(), It.IsAny<CancellationToken>()), Times.Once);
         (await context.Societes.FindAsync(CompanyId))!.SubscriptionExpiresAt
-            .Should().BeCloseTo(expiryBefore.AddDays(365), TimeSpan.FromMinutes(1));
+            .Should().BeCloseTo(DateTime.UtcNow.AddYears(1), TimeSpan.FromMinutes(1));
     }
 
     [Fact]

@@ -41,6 +41,8 @@ public class GetActivityLogsQueryHandler : IRequestHandler<GetActivityLogsQuery,
         "api_token_generated",
         // Clé d'automatisation (migration 069) : créée et révoquée par un administrateur connecté.
         "api_key_created", "api_key_revoked",
+        // Restitution des données d'un client GPA (migration 072) : suivie par un administrateur connecté.
+        "data_restitution_requested", "data_restitution_closed",
     };
 
     private static readonly string[] UserActionPrefixes = { "creation_", "modification_", "suppression_" };

@@ -25,6 +25,19 @@ public class CompanyDataResetPlannerTests
     }
 
     [Fact]
+    public void Les_preuves_de_paiement_et_les_messages_au_client_sont_conserves()
+    {
+        // Absentes du catalogue de septembre : ajoutées ici telles que les migrations 067 et 072 les créent.
+        var tn = TnCatalogFixture.Load();
+        var catalog = new CompanyDataCatalog(
+            tn.Tables.Append(new CatalogTable("online_payments", new[] { "company_id" }, new[] { "id", "company_id", "subscription_order_id" }))
+                .Append(new CatalogTable("subscription_messages", new[] { "company_id" }, new[] { "id", "company_id" })).ToList(),
+            tn.ForeignKeys.Append(new CatalogForeignKey("online_payments", "subscription_order_id", "subscription_orders", "id", 'a'))
+                .Append(new CatalogForeignKey("subscription_messages", "company_id", "societes", "id", 'c')).ToList());
+        CompanyDataResetPlanner.Plan(catalog).Steps.Select(s => s.Table).Should().NotContain(new[] { "online_payments", "subscription_messages" });
+    }
+
+    [Fact]
     public void Les_tables_de_sauvegarde_copiees_a_la_main_sont_ignorees()
     {
         Plan.Skipped.Should().Contain("gps_devices_orphans_bak_20260715");

@@ -38,6 +38,7 @@ public class GisDbContext : DbContext, IGisDbContext
     public DbSet<ApiToken> ApiTokens => Set<ApiToken>();
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();   // clés d'automatisation (migration 069)
     public DbSet<OnlinePayment> OnlinePayments => Set<OnlinePayment>();
+    public DbSet<SubscriptionMessage> SubscriptionMessages => Set<SubscriptionMessage>();
     public DbSet<SystemError> SystemErrors => Set<SystemError>();   // journal d'erreurs (migration 070)
 
     // Vehicles
@@ -212,6 +213,7 @@ public class GisDbContext : DbContext, IGisDbContext
         modelBuilder.Entity<ApiToken>().HasQueryFilter(e => _tenantService == null || _tenantService.CompanyId == null || _tenantService.IsSystemAdmin || e.CompanyId == _tenantService.CompanyId);
         modelBuilder.Entity<ApiKey>().HasQueryFilter(e => _tenantService == null || _tenantService.CompanyId == null || _tenantService.IsSystemAdmin || e.CompanyId == _tenantService.CompanyId);
         modelBuilder.Entity<OnlinePayment>().HasQueryFilter(e => _tenantService == null || _tenantService.CompanyId == null || _tenantService.IsSystemAdmin || e.CompanyId == _tenantService.CompanyId);
+        modelBuilder.Entity<SubscriptionMessage>().HasQueryFilter(e => _tenantService == null || _tenantService.CompanyId == null || _tenantService.IsSystemAdmin || e.CompanyId == _tenantService.CompanyId);
 
         // Configure composite keys
         modelBuilder.Entity<GeofenceVehicle>().HasKey(gv => new { gv.GeofenceId, gv.VehicleId });

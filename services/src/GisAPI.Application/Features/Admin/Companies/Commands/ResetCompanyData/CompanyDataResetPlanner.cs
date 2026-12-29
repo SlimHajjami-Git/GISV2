@@ -44,6 +44,8 @@ public static class CompanyDataResetPlanner
     {
         "societes", "users", "roles", "refresh_tokens", "user_device_tokens", "user_settings",
         "gps_devices", "gps_positions", "subscription_orders", "subscription_types",
+        // Preuves de règlement et de prévenance du client : à conserver après la suppression de ses données.
+        "online_payments", "subscription_messages",
     };
 
     private static readonly string[] CompanyColumnNames = { "company_id", "companyid", "societe_id", "societeid", "tenant_id" };

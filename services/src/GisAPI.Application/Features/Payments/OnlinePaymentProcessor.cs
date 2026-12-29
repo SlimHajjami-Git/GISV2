@@ -1,4 +1,6 @@
+using GisAPI.Application.Common;
 using GisAPI.Application.Common.Interfaces;
+using GisAPI.Application.Features.Auth.Commands.Login;
 using GisAPI.Application.Features.Reports.Common;
 using GisAPI.Application.Features.Subscriptions.Commands.SubscriptionOrders;
 using GisAPI.Domain.Common;
@@ -316,7 +318,9 @@ public class OnlinePaymentProcessor
             case 3:
             case 4:
             case 6:
-                await CloseAsync(payment.Id, OnlinePayment.StatusFailed, null, ct, status);
+                // Un seul des vérificateurs clôt la tentative : un seul e-mail de refus (règle n°20).
+                if (await CloseAsync(payment.Id, OnlinePayment.StatusFailed, null, ct, status) && status.OrderStatus == 6)
+                    await QueueRefusalAsync(payment, now, ct);
                 return await ResultAsync(paymentId, ct);
 
             // 0 enregistrée (page ouverte, pas encore payée), 1 pré-autorisation, 5 3-D Secure en cours.
@@ -375,6 +379,26 @@ public class OnlinePaymentProcessor
             .ExecuteUpdateAsync(s => s
                 .SetProperty(p => p.Note, note)
                 .SetProperty(p => p.UpdatedAt, DateTime.UtcNow), ct);
+    }
+
+    /// <summary>
+    /// Refus de la banque : e-mail au client, qui peut réessayer. Au mieux : la tentative est déjà
+    /// close, l'échec d'un message ne doit pas changer ce que l'écran de retour affiche.
+    /// </summary>
+    private async Task QueueRefusalAsync(OnlinePayment payment, DateTime now, CancellationToken ct)
+    {
+        if (payment.Kind != OnlinePayment.KindSubscription) return;
+        try
+        {
+            var societe = await _db.Societes.IgnoreQueryFilters().AsNoTracking()
+                .Include(s => s.SubscriptionType).FirstOrDefaultAsync(s => s.Id == payment.CompanyId, ct);
+            if (societe != null && LoginCommandHandler.IsSelfServiceSubscription(societe))
+                await SubscriptionMessageQueue.QueuePaymentRefusedAsync(_db, societe, payment, now, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "E-mail de refus non déposé pour le paiement {Reference}", payment.OrderNumber);
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────

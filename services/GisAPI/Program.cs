@@ -116,6 +116,12 @@ builder.Services.AddHostedService<GisAPI.Services.DailyFleetReportService>();
 // qui expirent sous 30 j, en période de grâce (impayées) ou bloquées.
 builder.Services.AddHostedService<GisAPI.Services.SubscriptionMonitoringService>();
 
+// Relances et messages de paiement au client de l'offre GPA (migration 072), avec reprise après échec.
+// SubscriptionLifecycle__PurgeEnabled reste à false tant que la suppression automatique n'est pas validée.
+builder.Services.AddSingleton(builder.Configuration.GetSection("SubscriptionLifecycle")
+    .Get<GisAPI.Application.Common.SubscriptionLifecycleOptions>() ?? new GisAPI.Application.Common.SubscriptionLifecycleOptions());
+builder.Services.AddHostedService<GisAPI.Services.SubscriptionMessageDispatcher>();
+
 // Calypso 7 (P-maint-couche4): DESACTIVÉ. La notif "tracker odomètre muet"
 // était trop technique pour les clients (mention CAN bus / FMS) et ne leur
 // apportait aucune action utile — le fallback trips couvre déjà le cas.

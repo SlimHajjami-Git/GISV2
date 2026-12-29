@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GisAPI.Application.Common;
 using GisAPI.Application.Common.Interfaces;
 using GisAPI.Domain.Entities;
 using GisAPI.Domain.Exceptions;
@@ -19,8 +20,12 @@ namespace GisAPI.Application.Features.Admin.Companies.Commands.ResetCompanyData;
 /// <paramref name="UploadsRoot"/> est le dossier physique servi sous /uploads (null = ne pas toucher aux fichiers).
 /// <paramref name="DryRun"/> : l'aperçu chiffré — de simples comptages, aucune transaction, aucun verrou ;
 /// le nom n'est alors pas exigé.
+/// <paramref name="EndOfRetention"/> : suppression automatique au terme de la conservation (offre GPA,
+/// J+30 / J+90), lancée par le service de fond et JAMAIS par une route. Ni administrateur ni nom saisi :
+/// l'échéance, la restitution et les paiements sont revérifiés ici, puis dans la transaction.
 /// </summary>
-public record ResetCompanyDataCommand(int CompanyId, string ConfirmName, string? UploadsRoot, bool DryRun = false) : IRequest<ResetCompanyDataResult>;
+public record ResetCompanyDataCommand(int CompanyId, string ConfirmName, string? UploadsRoot, bool DryRun = false,
+    bool EndOfRetention = false) : IRequest<ResetCompanyDataResult>;
 
 public record ResetTableCount(string Table, int Rows);
 
@@ -61,14 +66,22 @@ public class ResetCompanyDataCommandHandler : IRequestHandler<ResetCompanyDataCo
         var started = DateTime.UtcNow;
 
         // Le middleware garde déjà /api/admin ; on ne dépend pas de lui pour une suppression.
-        if (!_tenant.IsSystemAdmin)
+        if (!request.EndOfRetention && !_tenant.IsSystemAdmin)
             throw new ForbiddenAccessException("Seul l'administrateur système peut remettre une société à zéro.");
 
-        var societe = await _context.Societes.IgnoreQueryFilters()
+        var societe = await _context.Societes.IgnoreQueryFilters().AsNoTracking()
+            .Include(s => s.SubscriptionType)
             .FirstOrDefaultAsync(s => s.Id == request.CompanyId, ct)
             ?? throw new NotFoundException("Societe", request.CompanyId);
 
-        if (!request.DryRun && !string.Equals(societe.Name.Trim(), (request.ConfirmName ?? string.Empty).Trim(), StringComparison.Ordinal))
+        if (request.EndOfRetention)
+        {
+            var blocker = SubscriptionDataRetention.IsDue(societe, started)
+                ? await SubscriptionDataRetention.BlockerAsync(_context, societe, ct)
+                : "terme non atteint";
+            if (blocker != null) throw new DomainException($"Suppression automatique refusée : {blocker}.");
+        }
+        else if (!request.DryRun && !string.Equals(societe.Name.Trim(), (request.ConfirmName ?? string.Empty).Trim(), StringComparison.Ordinal))
             throw new DomainException("Le nom saisi ne correspond pas au nom de la société : remise à zéro refusée.");
 
         var catalog = await _store.LoadCatalogAsync(ct);
@@ -98,6 +111,7 @@ public class ResetCompanyDataCommandHandler : IRequestHandler<ResetCompanyDataCo
             await _store.BeginTransactionAsync(ct);
             try
             {
+                if (request.EndOfRetention) await ClaimPurgeAsync(societe, started, ct);
                 await CheckGuardsAsync(plan, cid, ct);
 
                 // Témoins, lus dans la même transaction (instantané REPEATABLE READ) : ce qui doit rester
@@ -167,7 +181,7 @@ public class ResetCompanyDataCommandHandler : IRequestHandler<ResetCompanyDataCo
         var duration = (long)(DateTime.UtcNow - started).TotalMilliseconds;
 
         // Trace hors société (CompanyId null) : elle survit à une prochaine remise à zéro.
-        _context.AuditLogs.Add(new AuditLog
+        var trace = new AuditLog
         {
             UserId = _tenant.UserId,
             CompanyId = null,
@@ -179,7 +193,15 @@ public class ResetCompanyDataCommandHandler : IRequestHandler<ResetCompanyDataCo
                           $"{driverAccountsClosed} compte(s) chauffeur désactivé(s).",
             NewValues = deleted.ToDictionary(d => d.Table, d => (object)d.Rows),
             Timestamp = DateTime.UtcNow,
-        });
+        };
+        if (request.EndOfRetention)
+        {
+            // Faite par le système, sans personne derrière : le journal affiche « Système ».
+            trace.UserId = null;
+            trace.Action = "company_data_purge";
+            trace.Description = "Données supprimées automatiquement au terme de leur conservation. " + trace.Description;
+        }
+        _context.AuditLogs.Add(trace);
         await _context.SaveChangesAsync(ct);
 
         _logger.LogWarning("Company {CompanyId} ({Name}) reset by user {UserId}: {Rows} rows in {Tables} tables, {Files} files, {DriverAccounts} driver accounts closed, {Ms} ms",
@@ -187,6 +209,22 @@ public class ResetCompanyDataCommandHandler : IRequestHandler<ResetCompanyDataCo
 
         return new ResetCompanyDataResult(cid, societe.Name, deleted, total, filesDeleted, plan.Protected, duration,
             DryRun: false, DriverAccountsClosed: driverAccountsClosed);
+    }
+
+    /// <summary>
+    /// Première écriture de la transaction : marque la société supprimée SI son échéance n'a pas bougé et
+    /// qu'aucune restitution n'est en cours. La ligne reste verrouillée jusqu'au COMMIT : un règlement
+    /// validé juste avant fait tout abandonner, un règlement qui arrive pendant attend son tour.
+    /// </summary>
+    private async Task ClaimPurgeAsync(Societe societe, DateTime now, CancellationToken ct)
+    {
+        var expires = societe.SubscriptionExpiresAt;
+        var claimed = await _context.Societes.IgnoreQueryFilters()
+            .Where(s => s.Id == societe.Id && s.SubscriptionExpiresAt == expires
+                        && (s.DataRestitutionRequestedAt == null || s.DataRestitutionClosedAt != null))
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.DataPurgedAt, now), ct);
+        if (claimed != 1)
+            throw new DomainException("Suppression automatique abandonnée : l'abonnement vient de changer. Rien n'a été supprimé.");
     }
 
     /// <summary>Échec de sérialisation PostgreSQL (SQLSTATE 40001), où qu'il soit dans la chaîne d'exceptions.</summary>
