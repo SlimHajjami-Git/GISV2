@@ -11,6 +11,12 @@ export interface SubscriptionBanner {
   expiresAt: string | null;
   daysRemaining: number | null;
   graceDaysLeft: number | null;
+  /** Essai gratuit : pas de grâce, l'accès est suspendu dès l'échéance. */
+  isTrial?: boolean;
+  /** Offre GPA : le client renouvelle lui-même. */
+  selfService?: boolean;
+  /** Société bloquée : date jusqu'à laquelle ses données sont conservées. */
+  dataRetainedUntil?: string | null;
 }
 
 /**

@@ -52,6 +52,22 @@ export interface AdminUser {
   screens?: string[] | null;
 }
 
+/** Ligne de /admin/subscription-messages — historique des relances (migration 072). */
+export interface SubscriptionMessageItem {
+  id: number;
+  companyId: number;
+  companyName: string;
+  recipientEmail: string;
+  kind: string;
+  status: 'pending' | 'sent' | 'failed' | 'cancelled';
+  attempts: number;
+  createdAt: string;
+  sentAt: string | null;
+  lastAttemptAt: string | null;
+  subscriptionStatus: string | null;
+  lastError: string | null;
+}
+
 /** Ligne de /admin/billing/overview — abonnement à surveiller. */
 export interface BillingOverviewItem {
   id: number;
@@ -1096,6 +1112,20 @@ export class AdminService {
     const query = pourSocieteId ? `?pourSociete=${pourSocieteId}` : '';
     return this.http.delete<{ message: string }>(
       `${this.apiUrl}/admin/gps-devices/${deviceId}${query}`, { headers: this.getHeaders() });
+  }
+
+  // ── Relances et données des clients GPA (migration 072) ──
+
+  getSubscriptionMessages(status: string, search: string, page: number, pageSize: number): Observable<{ items: SubscriptionMessageItem[]; total: number }> {
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    if (status) params.set('status', status);
+    if (search.trim()) params.set('search', search.trim());
+    return this.http.get<{ items: SubscriptionMessageItem[]; total: number }>(`${this.apiUrl}/admin/subscription-messages?${params}`, { headers: this.getHeaders() });
+  }
+
+  setDataRestitution(id: number, inProgress: boolean): Observable<{ requestedAt: string | null; closedAt: string | null; inProgress: boolean }> {
+    return this.http.put<{ requestedAt: string | null; closedAt: string | null; inProgress: boolean }>(
+      `${this.apiUrl}/admin/company/${id}/data-restitution`, { inProgress }, { headers: this.getHeaders() });
   }
 
   // ── Journal d'erreurs (migration 070) ──

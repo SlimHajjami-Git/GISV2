@@ -62,6 +62,7 @@ type NotifBucket = Notification | NotifThreadGroup;
       <ng-container *ngIf="subStatus.banner$ | async as subBanner">
         <div *ngIf="subBannerVisible(subBanner)" [style.background]="subBanner.level==='danger' || subBanner.level==='blocked' ? 'linear-gradient(90deg,#dc2626,#b91c1c)' : 'linear-gradient(90deg,#d97706,#b45309)'" style="display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;color:#fff;padding:8px 16px;font-size:13px;font-weight:600;position:sticky;top:0;z-index:3000;box-shadow:0 2px 8px rgba(0,0,0,0.2);">
           <span>{{ subBanner.level==='warning' ? '⏳' : '🔴' }} {{ subBannerText(subBanner) }}</span>
+          <button *ngIf="subBannerAction(subBanner) as action" type="button" [routerLink]="['/subscription']" style="background:#fff;border:none;color:#991b1b;padding:4px 12px;border-radius:6px;font-weight:700;cursor:pointer;white-space:nowrap;">{{ action }}</button>
           <button *ngIf="subBanner.level==='warning'" type="button" (click)="dismissSubBanner()" aria-label="Masquer" style="background:transparent;border:none;color:rgba(255,255,255,0.85);font-size:16px;line-height:1;cursor:pointer;padding:2px 6px;">✕</button>
         </div>
       </ng-container>
@@ -1675,6 +1676,15 @@ export class AppLayoutComponent implements OnInit, OnDestroy {
   subBannerText(b: SubscriptionBanner): string {
     if (b.level === 'blocked')
       return "L'accès de votre société est suspendu : choisissez une formule ci-dessous pour renouveler l'abonnement";
+    if (b.isTrial) {
+      if (b.reason === 'expired')   // suspension auto désactivée : essai terminé mais toléré
+        return `L'essai gratuit de votre société est terminé — merci de régulariser votre situation`;
+      return (b.daysRemaining ?? 99) <= 1
+        ? `L'essai gratuit de votre société se termine dans moins de 24 heures — l'accès sera ensuite suspendu jusqu'au règlement`
+        : `L'essai gratuit de votre société se termine dans ${b.daysRemaining} jours — l'accès sera ensuite suspendu jusqu'au règlement`;
+    }
+    if (b.reason === 'grace' && b.selfService)
+      return `Votre abonnement est arrivé à échéance. Il vous reste ${b.graceDaysLeft} jour${(b.graceDaysLeft ?? 0) > 1 ? 's' : ''} pour le renouveler avant la suspension de votre accès.`;
     if (b.reason === 'grace')
       return `L'abonnement de votre société a expiré — l'accès sera suspendu dans ${b.graceDaysLeft} jour${(b.graceDaysLeft ?? 0) > 1 ? 's' : ''}`;
     if (b.reason === 'expired')   // suspension auto désactivée : expirée mais tolérée
@@ -1682,6 +1692,12 @@ export class AppLayoutComponent implements OnInit, OnDestroy {
     if ((b.daysRemaining ?? 99) <= 1)
       return `L'abonnement de votre société expire aujourd'hui`;
     return `L'abonnement de votre société expire dans ${b.daysRemaining} jours`;
+  }
+
+  /** Bouton du bandeau : pour qui peut régler (administrateur d'une société GPA), hors de l'écran Abonnement. */
+  subBannerAction(b: SubscriptionBanner): string | null {
+    if (!b.selfService || !this.permissionService.canManageOwnSubscription() || this.router.url.startsWith('/subscription')) return null;
+    return b.isTrial ? 'Choisir mon abonnement' : 'Renouveler mon abonnement';
   }
 
   dismissSubBanner(): void {

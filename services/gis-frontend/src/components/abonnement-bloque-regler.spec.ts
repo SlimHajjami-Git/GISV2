@@ -1,3 +1,4 @@
+import { of } from 'rxjs';
 import { TestBed } from '@angular/core/testing';
 import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -10,13 +11,13 @@ import { SubscriptionBlockedComponent } from './subscription-blocked.component';
  * Préparation du paiement en ligne (19/10/2026, point 1) : l'écran de blocage disait
  * « contactez votre prestataire » même à l'administrateur d'une société en libre-service
  * dont l'abonnement (ou l'essai) était simplement arrivé à échéance. Il propose désormais
- * « Régler mon abonnement », et l'écran Abonnement n'est plus renvoyé vers le blocage.
+ * « Renouveler mon abonnement », et l'écran Abonnement n'est plus renvoyé vers le blocage.
  */
-describe('Écran de blocage — « Régler mon abonnement »', () => {
+describe('Écran de blocage — « Renouveler mon abonnement »', () => {
   const ecran = (reason: string, compte: any): SubscriptionBlockedComponent => {
     const routeur: any = { navigate: jest.fn() };
     const c = new SubscriptionBlockedComponent(
-      { snapshot: { queryParamMap: { get: () => reason } } } as any, routeur, {} as any,
+      { snapshot: { queryParamMap: { get: () => reason } } } as any, routeur, { get: () => of({}) } as any,
       { getCurrentUserSync: () => compte } as any,
       { canManageOwnSubscription: () => !!compte?.isSystemAdmin || (!!compte?.selfServiceSubscription && !!compte?.isCompanyAdmin) } as any);
     c.ngOnInit();

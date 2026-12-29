@@ -12,6 +12,16 @@ import { isClicToPayPage, pageViewFor, paymentErrorMessage } from './paiement.he
 /** Cycles de facturation connus du serveur ; semiannual = 6 mois. */
 type BillingCycle = 'monthly' | 'quarterly' | 'semiannual' | 'yearly';
 
+/** Même jour N mois plus tard, ramené au dernier jour du mois s'il n'existe pas (31 août → 28 février), comme DateTime.AddMonths. */
+export function ajouterMois(depart: number, mois: number): Date {
+  const d = new Date(depart);
+  const jour = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + mois);
+  d.setDate(Math.min(jour, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+  return d;
+}
+
 /**
  * Abonnement & paiement.
  *
@@ -347,7 +357,11 @@ type BillingCycle = 'monthly' | 'quarterly' | 'semiannual' | 'yearly';
                        encadré, recette du 19/10/2026). -->
                   @if (!pendingOrder) {
                     @if (isTrial) {
-                      Votre essai gratuit se poursuit jusqu'à la validation de votre règlement.
+                      @if (daysRemaining !== null && daysRemaining > 0) {
+                        Votre règlement doit être validé avant la fin de l'essai gratuit pour éviter une interruption d'accès.
+                      } @else {
+                        L'accès sera rétabli dès la validation de votre règlement.
+                      }
                     } @else if (currentPlan) {
                       @if (billingCycleLabel && nextPaymentAmount != null) {
                         Votre offre en cours ({{ billingCycleLabel }}, {{ nextPaymentAmount | appCurrency }})
@@ -871,9 +885,12 @@ export class SubscriptionComponent implements OnInit, OnDestroy {
     return this.availableCycles(this.purchasePlan).find(c => c.value === this.selectedCycle)?.price ?? null;
   }
 
-  /** L'échéance en cours est-elle encore à venir ? (la commande la prolonge alors) */
+  /**
+   * L'échéance en cours est-elle encore à venir ? (la commande la prolonge alors) Jamais pendant
+   * l'essai : le premier abonnement commence à la validation du règlement.
+   */
   get extendsCurrentTerm(): boolean {
-    if (!this.expiresAt) return false;
+    if (!this.expiresAt || this.isTrial) return false;
     const t = new Date(this.expiresAt).getTime();
     return !isNaN(t) && t > Date.now();
   }
@@ -888,6 +905,10 @@ export class SubscriptionComponent implements OnInit, OnDestroy {
   get projectedExpiry(): Date | null {
     if (!this.purchasePlan) return null;
     const start = this.extendsCurrentTerm ? new Date(this.expiresAt as string).getTime() : Date.now();
+    // Offre GPA : 6 mois ou 1 an de date à date, comme le serveur.
+    if (SubscriptionComponent.SELF_PURCHASABLE_CODES.includes(this.purchasePlan.code)
+        && (this.selectedCycle === 'semiannual' || this.selectedCycle === 'yearly'))
+      return ajouterMois(start, this.selectedCycle === 'yearly' ? 12 : 6);
     return new Date(start + this.cycleDurationDays(this.purchasePlan, this.selectedCycle) * 86400000);
   }
 

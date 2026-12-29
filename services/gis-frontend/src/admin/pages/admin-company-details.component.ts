@@ -243,7 +243,7 @@ type CompanyRole = Role & { userCount?: number };
             </div>
             <div class="scan-quota-txt">
               <h3>Suspension automatique à l'expiration</h3>
-              <p *ngIf="autoSuspendEnabled">Activée — blocage automatique {{ 7 }} jours après l'expiration de l'abonnement (période de grâce).</p>
+              <p *ngIf="autoSuspendEnabled">Activée — blocage automatique {{ 7 }} jours après l'expiration de l'abonnement (période de grâce), dès la fin d'un essai gratuit.</p>
               <p *ngIf="!autoSuspendEnabled">Désactivée — cette société n'est <strong>jamais bloquée automatiquement</strong> : bannière rouge permanente une fois expirée, marquée impayée, mais l'accès reste ouvert. Seule votre suspension manuelle coupe.</p>
             </div>
             <label class="auto-suspend-switch">
@@ -252,6 +252,29 @@ type CompanyRole = Role & { userCount?: number };
             </label>
           </div>
           <p class="scan-quota-msg" *ngIf="autoSuspendMsg">{{ autoSuspendMsg }}</p>
+        </div>
+
+        <!-- Restitution des données (migration 072) : demande reçue à contact@belive-calypso.com.
+             Tant qu'elle est en cours, la suppression automatique des données attend. -->
+        <div class="scan-quota-card">
+          <div class="scan-quota-head">
+            <div class="scan-quota-icon" [class.off]="!restitutionEnCours">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>
+              </svg>
+            </div>
+            <div class="scan-quota-txt">
+              <h3>Restitution des données</h3>
+              <p *ngIf="restitutionEnCours">En cours depuis le {{ restitutionDemandee | date:'dd/MM/yyyy' }} — les données de cette société ne seront pas supprimées tant que la demande n'est pas clôturée.</p>
+              <p *ngIf="!restitutionEnCours">Aucune demande en cours. À cocher dès qu'un client demande ses données par e-mail.</p>
+              <p *ngIf="donneesSupprimees">Données métier supprimées le {{ donneesSupprimees | date:'dd/MM/yyyy' }}.</p>
+            </div>
+            <label class="auto-suspend-switch">
+              <input type="checkbox" [checked]="restitutionEnCours" (change)="toggleRestitution($event)" [disabled]="restitutionSaving" />
+              <span>{{ restitutionSaving ? '…' : (restitutionEnCours ? 'En cours' : 'Aucune') }}</span>
+            </label>
+          </div>
+          <p class="scan-quota-msg" *ngIf="restitutionMsg">{{ restitutionMsg }}</p>
         </div>
 
         <!-- Accès API (migration 065) : activé par Belive client par client ; seul l'administrateur
@@ -2610,6 +2633,9 @@ export class AdminCompanyDetailsComponent implements OnInit, OnDestroy {
         this.scanQuotaInput = saisieInitialeCredit(s);
         this.autoSuspendEnabled = (s as any)?.autoSuspendEnabled ?? true;
         this.apiAccessEnabled = (s as any)?.apiAccessEnabled === true;
+        this.restitutionDemandee = (s as any)?.dataRestitutionRequestedAt ?? null;
+        this.restitutionEnCours = !!this.restitutionDemandee && !(s as any)?.dataRestitutionClosedAt;
+        this.donneesSupprimees = (s as any)?.dataPurgedAt ?? null;
         // Échéance & facturation (carte Abonnement)
         this.subExpiresAt = (s as any)?.subscriptionExpiresAt ?? null;
         this.subExpiryInput = this.subExpiresAt ? String(this.subExpiresAt).substring(0, 10) : '';
@@ -2721,6 +2747,39 @@ export class AdminCompanyDetailsComponent implements OnInit, OnDestroy {
         this.apiAccessSaving = false;
         input.checked = this.apiAccessEnabled;
         this.apiAccessMsg = err?.error?.message || 'Le changement a échoué. Réessayez.';
+        this.cdr.detectChanges();
+      }
+    });
+  }
+
+  /** Demande de restitution des données (migration 072) : en cours, elle retient la suppression automatique. */
+  restitutionEnCours = false;
+  restitutionDemandee: string | null = null;
+  donneesSupprimees: string | null = null;
+  restitutionSaving = false;
+  restitutionMsg = '';
+  toggleRestitution(ev: Event) {
+    const input = ev.target as HTMLInputElement;
+    const enCours = input.checked;
+    if (!enCours && !confirm(`Clôturer la demande de restitution de « ${this.company?.name || 'cette société'} » ?\n\nLes données ont bien été remises au client ? La suppression automatique reprend ensuite normalement.`)) {
+      input.checked = true;
+      return;
+    }
+    this.restitutionSaving = true;
+    this.restitutionMsg = '';
+    this.adminService.setDataRestitution(this.companyId, enCours).pipe(takeUntil(this.destroy$)).subscribe({
+      next: (r) => {
+        this.restitutionSaving = false;
+        this.restitutionEnCours = r.inProgress;
+        this.restitutionDemandee = r.requestedAt;
+        input.checked = this.restitutionEnCours;
+        this.restitutionMsg = this.restitutionEnCours ? 'Demande enregistrée.' : 'Demande clôturée.';
+        this.cdr.detectChanges();
+      },
+      error: () => {
+        this.restitutionSaving = false;
+        input.checked = this.restitutionEnCours;   // restaure l'état réel dans le DOM
+        this.restitutionMsg = 'Le changement a échoué. Réessayez.';
         this.cdr.detectChanges();
       }
     });
