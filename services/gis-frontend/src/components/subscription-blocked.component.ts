@@ -4,7 +4,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
 import { AuthService } from '../services/auth.service';
 import { PermissionService } from '../services/permission.service';
-import { SubscriptionBanner } from '../services/subscription-status.service';
+import { CONTACT_GPA, SubscriptionBanner } from '../services/subscription-status.service';
 import { environment } from '../environments/environment';
 
 /**
@@ -94,7 +94,7 @@ export class SubscriptionBlockedComponent implements OnInit {
     return !!this.auth.getCurrentUserSync()?.selfServiceSubscription;
   }
   get contactEmail(): string {
-    return this.offreGpa ? 'contact@belive-calypso.com' : 'contact@belive.tn';
+    return this.offreGpa ? CONTACT_GPA : 'contact@belive.tn';
   }
 
   constructor(private route: ActivatedRoute, private router: Router,

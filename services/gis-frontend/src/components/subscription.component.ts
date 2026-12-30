@@ -6,6 +6,7 @@ import { USER_PREF_PIPES } from '../pipes/user-preference-pipes';
 import { Router } from '@angular/router';
 import { ApiService, OnlinePaymentConfig, SubscriptionOrder } from '../services/api.service';
 import { AuthService } from '../services/auth.service';
+import { CONTACT_GPA } from '../services/subscription-status.service';
 import { environment } from '../environments/environment';
 import { isClicToPayPage, pageViewFor, paymentErrorMessage } from './paiement.helpers';
 
@@ -309,7 +310,7 @@ export function ajouterMois(depart: number, mois: number): Date {
                       Choisir cette formule
                     </button>
                   } @else {
-                    <button class="btn-plan" disabled title="Offre avec matériel GPS — contactez-nous">Nous contacter</button>
+                    <button class="btn-plan" disabled [title]="'Offre avec matériel GPS : écrivez à ' + contactGpa">Nous contacter</button>
                   }
                 </article>
               }
@@ -631,6 +632,7 @@ export function ajouterMois(depart: number, mois: number): Date {
 })
 export class SubscriptionComponent implements OnInit, OnDestroy {
   private destroy$ = new Subject<void>();
+  readonly contactGpa = CONTACT_GPA;
 
   loading = true;
   plans: any[] = [];
@@ -742,7 +744,7 @@ export class SubscriptionComponent implements OnInit, OnDestroy {
         error: (err) => {
           this.busy = false;
           this.paying = false;
-          this.purchaseError = paymentErrorMessage(err, 'La commande n\'a pas pu être enregistrée. Réessayez ou contactez-nous.');
+          this.purchaseError = paymentErrorMessage(err, `La commande n'a pas pu être enregistrée. Réessayez ou écrivez à ${CONTACT_GPA}.`);
           this.loadOrders();
           this.cdr.detectChanges();
         }
@@ -762,7 +764,7 @@ export class SubscriptionComponent implements OnInit, OnDestroy {
           if (!isClicToPayPage(start.formUrl)) {
             this.busy = false;
             this.paying = false;
-            onError('Le service de paiement a renvoyé une adresse inattendue. Contactez-nous.');
+            onError(`Le service de paiement a renvoyé une adresse inattendue. Écrivez à ${CONTACT_GPA}.`);
             this.cdr.detectChanges();
             return;
           }
@@ -771,7 +773,7 @@ export class SubscriptionComponent implements OnInit, OnDestroy {
         error: (err) => {
           this.busy = false;
           this.paying = false;
-          onError(paymentErrorMessage(err, 'Le paiement n\'a pas pu être préparé. Réessayez ou contactez-nous.'));
+          onError(paymentErrorMessage(err, `Le paiement n'a pas pu être préparé. Réessayez ou écrivez à ${CONTACT_GPA}.`));
           this.cdr.detectChanges();
         }
       });
@@ -980,7 +982,7 @@ export class SubscriptionComponent implements OnInit, OnDestroy {
         error: (err) => {
           this.busy = false;
           this.purchaseError = err?.error?.message || err?.error?.error
-            || 'La commande n\'a pas pu être enregistrée. Réessayez ou contactez-nous.';
+            || `La commande n'a pas pu être enregistrée. Réessayez ou écrivez à ${CONTACT_GPA}.`;
           // La commande en attente a pu être traitée entre-temps : état à jour.
           this.loadOrders();
           this.cdr.detectChanges();

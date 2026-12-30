@@ -32,7 +32,7 @@ import { RouterLink } from '@angular/router';
         <article class="container document">
           <div class="doc-header">
             <h1>Politique de confidentialité – Calypso Mobile</h1>
-            <p class="last-updated"><strong>Dernière mise à jour :</strong> 20/04/2026</p>
+            <p class="last-updated"><strong>Dernière mise à jour :</strong> 30/12/2026</p>
           </div>
 
           <section>
@@ -153,7 +153,8 @@ import { RouterLink } from '@angular/router';
             </ul>
             <p class="contact-line">
               Pour exercer vos droits :
-              <a href="mailto:contact@belive.tn" class="email-link">contact&#64;belive.tn</a>
+              <a href="mailto:contact@belive-calypso.com" class="email-link">contact&#64;belive-calypso.com</a> (offre Calypso GPA, sans GPS)
+              ou <a href="mailto:contact@belive.tn" class="email-link">contact&#64;belive.tn</a> (offres avec GPS)
             </p>
           </section>
 
@@ -184,7 +185,8 @@ import { RouterLink } from '@angular/router';
             <h2>11. Contact</h2>
             <p class="contact-line">
               Pour toute question :
-              <a href="mailto:contact@belive.tn" class="email-link">contact&#64;belive.tn</a>
+              <a href="mailto:contact@belive-calypso.com" class="email-link">contact&#64;belive-calypso.com</a> (offre Calypso GPA, sans GPS)
+              ou <a href="mailto:contact@belive.tn" class="email-link">contact&#64;belive.tn</a> (offres avec GPS)
             </p>
           </section>
         </article>

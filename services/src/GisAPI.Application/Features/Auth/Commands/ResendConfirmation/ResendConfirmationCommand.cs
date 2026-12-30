@@ -1,3 +1,4 @@
+using GisAPI.Application.Common;
 using GisAPI.Application.Common.Interfaces;
 using GisAPI.Domain.Common;
 using MediatR;
@@ -76,6 +77,7 @@ public class ResendConfirmationCommandHandler
     Ce lien est valable {AppRegistration.EmailConfirmationHours} heures et remplace le précédent.<br/>
     <span style=""word-break:break-all;color:#4f46e5;"">{link}</span>
   </p>
+  {SubscriptionEmailTemplates.AccountFooterHtml}
 </div>";
 
             // Même précaution qu'à l'inscription : l'envoi est borné et ne retient

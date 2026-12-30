@@ -109,11 +109,11 @@ public class OnlinePaymentProcessor
 
         var currency = await ReportCurrency.LoadAsync(_db, companyId, ct);
         var currencyCode = ClicToPayAmounts.CurrencyCode(currency)
-            ?? throw new DomainException($"Le paiement par carte n'accepte pas la devise {currency}. Contactez-nous pour régler votre commande.");
+            ?? throw new DomainException($"Le paiement par carte n'accepte pas la devise {currency}. Écrivez à {SubscriptionEmailTemplates.ContactAddress} pour régler votre commande.");
 
         long amountMinor;
         try { amountMinor = ClicToPayAmounts.ToMinorUnits(order.Amount, currency); }
-        catch (ArgumentException) { throw new DomainException("Le montant de cette commande ne peut pas être réglé par carte. Contactez-nous."); }
+        catch (ArgumentException) { throw new DomainException($"Le montant de cette commande ne peut pas être réglé par carte. Écrivez à {SubscriptionEmailTemplates.ContactAddress}."); }
         if (amountMinor <= 0)
             throw new DomainException("Cette commande n'a pas de montant à régler.");
 
@@ -167,8 +167,8 @@ public class OnlinePaymentProcessor
             _logger.LogError("ClicToPay a refusé {Label} ({Reference}) : {Why}", label, payment.OrderNumber, why);
             await CloseAsync(payment.Id, OnlinePayment.StatusError, Truncate(why, 512), ct);
             throw new DomainException(result.Succeeded
-                ? "Le service de paiement a renvoyé une réponse inattendue. Contactez-nous."
-                : $"Le paiement n'a pas pu être préparé ({result.ErrorMessage ?? "erreur " + result.ErrorCode}). Réessayez ou contactez-nous.");
+                ? $"Le service de paiement a renvoyé une réponse inattendue. Écrivez à {SubscriptionEmailTemplates.ContactAddress}."
+                : $"Le paiement n'a pas pu être préparé ({result.ErrorMessage ?? "erreur " + result.ErrorCode}). Réessayez ou écrivez à {SubscriptionEmailTemplates.ContactAddress}.");
         }
 
         await _db.OnlinePayments.IgnoreQueryFilters()

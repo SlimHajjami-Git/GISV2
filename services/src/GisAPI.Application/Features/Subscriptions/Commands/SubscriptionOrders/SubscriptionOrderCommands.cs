@@ -147,7 +147,7 @@ public class CreateSubscriptionOrderCommandHandler
 
         if (!SelfPurchasablePlanCodes.Contains(plan.Code))
             throw new DomainException(
-                "Cette offre inclut du matériel GPS : contactez-nous pour la souscrire, "
+                $"Cette offre inclut du matériel GPS : écrivez à {SubscriptionEmailTemplates.ContactAddress} pour la souscrire, "
                 + "nous organisons la configuration avec vous.");
 
         var cycle = (request.BillingCycle ?? "").ToLowerInvariant();

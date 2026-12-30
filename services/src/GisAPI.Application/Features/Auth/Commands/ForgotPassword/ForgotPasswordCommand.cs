@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
+using GisAPI.Application.Common;
 using GisAPI.Application.Common.Interfaces;
+using GisAPI.Application.Features.Auth.Commands.Login;
 using GisAPI.Domain.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -77,9 +79,14 @@ public class ForgotPasswordCommandHandler
             DateTime.UtcNow.AddMinutes(AppRegistration.PasswordResetMinutes);
         await _context.SaveChangesAsync(ct);
 
+        // Offre GPA seulement : la mention porte son adresse de contact, pas celle des clients GPS.
+        var gpa = LoginCommandHandler.IsSelfServiceSubscription(
+            await _context.Societes.AsNoTracking().IgnoreQueryFilters()
+                .Include(s => s.SubscriptionType).FirstOrDefaultAsync(s => s.Id == user.CompanyId, ct));
+
         // Le jeton d'annulation de la requête n'est PAS propagé : un utilisateur
         // qui ferme son onglet ne doit pas annuler le courriel qui lui est destiné.
-        await TrySendWithinAsync(user.Email, user.FirstName, user.PasswordResetToken!,
+        await TrySendWithinAsync(user.Email, user.FirstName, user.PasswordResetToken!, gpa,
                                  TimeSpan.FromSeconds(8));
 
         return new ForgotPasswordResult(NeutralMessage);
@@ -99,9 +106,9 @@ public class ForgotPasswordCommandHandler
     /// main pendant que le courriel part.
     /// </summary>
     private async Task TrySendWithinAsync(
-        string toEmail, string firstName, string token, TimeSpan budget)
+        string toEmail, string firstName, string token, bool gpa, TimeSpan budget)
     {
-        var send = SendAsync(toEmail, firstName, token);
+        var send = SendAsync(toEmail, firstName, token, gpa);
         var finished = await Task.WhenAny(send, Task.Delay(budget));
         if (finished != send)
         {
@@ -111,7 +118,7 @@ public class ForgotPasswordCommandHandler
         }
     }
 
-    private async Task SendAsync(string toEmail, string firstName, string token)
+    private async Task SendAsync(string toEmail, string firstName, string token, bool gpa)
     {
         try
         {
@@ -138,6 +145,7 @@ public class ForgotPasswordCommandHandler
     <strong>Vous n'êtes pas à l'origine de cette demande ?</strong> Ignorez ce message :
     votre mot de passe actuel reste valable et n'a pas été modifié.
   </p>
+  {(gpa ? SubscriptionEmailTemplates.AccountFooterHtml : "")}
 </div>";
 
             await _email.SendEmailAsync(

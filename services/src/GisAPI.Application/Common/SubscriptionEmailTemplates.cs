@@ -26,6 +26,10 @@ public static class SubscriptionEmailTemplates
         "Merci de ne pas répondre à cet e-mail : il s'agit d'un message automatique envoyé depuis " + SenderAddress
         + ", une adresse qui ne reçoit pas de messages. Pour toute demande, contactez exclusivement " + ContactAddress + ".";
 
+    /// <summary>La même mention pour les e-mails de compte GPA (inscription, mot de passe), à placer en fin de message.</summary>
+    public const string AccountFooterHtml =
+        "<p style=\"font-size:11px;line-height:1.5;color:#64748b;margin:20px 0 0;border-top:1px solid #e2e8f0;padding-top:14px;\">" + Footer + "</p>";
+
     private static readonly CultureInfo Fr = CultureInfo.GetCultureInfo("fr-FR");
 
     /// <summary>Ce qu'une relance a besoin de savoir. Dates en UTC, lues dans <paramref name="Zone"/>.</summary>
