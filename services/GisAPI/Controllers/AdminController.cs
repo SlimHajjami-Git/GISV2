@@ -224,10 +224,8 @@ public class AdminController : ControllerBase
     [HttpPut("company/{id}/subscription-expiry")]
     public async Task<ActionResult> SetSubscriptionExpiry(int id, [FromBody] SetSubscriptionExpiryRequest request)
     {
-        var societe = await _context.Societes.Include(s => s.SubscriptionType).FirstOrDefaultAsync(s => s.Id == id);
+        var societe = await _context.Societes.FindAsync(id);
         if (societe == null) return NotFound();
-        if (GisAPI.Application.Common.SubscriptionReminders.ManualChangeRefusal(societe) is string refusal)
-            return BadRequest(new { message = refusal });
 
         // Fin de journée UTC : une échéance « au 15/08 » reste valable le 15/08.
         var expires = DateTime.SpecifyKind(request.ExpiresAt.Date.AddDays(1).AddSeconds(-1), DateTimeKind.Utc);
@@ -255,7 +253,7 @@ public class AdminController : ControllerBase
         if (societe == null) return NotFound();
 
         var result = await _mediator.Send(new GisAPI.Application.Features.Subscriptions.Commands.RenewSubscription.RenewSubscriptionCommand(
-            id, string.IsNullOrWhiteSpace(societe.BillingCycle) ? "yearly" : societe.BillingCycle, Manual: true));
+            id, string.IsNullOrWhiteSpace(societe.BillingCycle) ? "yearly" : societe.BillingCycle));
 
         try { await _gpsHub.SendSubscriptionChangedAsync(id, "active"); } catch { /* best effort */ }
         return Ok(result);

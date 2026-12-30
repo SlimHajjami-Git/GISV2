@@ -85,15 +85,6 @@ public static class SubscriptionReminders
     public static bool InScope(Societe s) =>
         LoginCommandHandler.IsSelfServiceSubscription(s) && s.AutoSuspendEnabled;
 
-    /// <summary>
-    /// Règle n°17 : dans le cycle automatique GPA, aucune échéance ni aucun règlement n'est posé à la main.
-    /// Motif du refus, ou null si la modification est permise (client GPS, démonstration, échéance jamais fixée).
-    /// </summary>
-    public static string? ManualChangeRefusal(Societe s) =>
-        InScope(s) && s.SubscriptionExpiresAt != null
-            ? "Abonnement GPA géré automatiquement : l'échéance ne se modifie pas à la main. Pour un virement reçu, confirmez la commande du client dans Abonnements, « Commandes clients »."
-            : null;
-
     /// <summary>Restitution des données demandée et pas encore traitée : la suppression attend.</summary>
     public static bool RestitutionInProgress(Societe s) =>
         s.DataRestitutionRequestedAt != null && s.DataRestitutionClosedAt == null;

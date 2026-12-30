@@ -30,8 +30,7 @@ public class SubscriptionRenewalController : ControllerBase
         var result = await _mediator.Send(new RenewSubscriptionCommand(
             societeId,
             request.BillingCycle ?? "yearly",
-            request.NewSubscriptionTypeId,
-            Manual: true
+            request.NewSubscriptionTypeId
         ));
 
         return Ok(result);

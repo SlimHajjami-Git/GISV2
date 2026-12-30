@@ -63,10 +63,7 @@ public record SocieteDetailDto(
     // Cycle de vie des données GPA (migration 072) : restitution demandée, traitée ; données supprimées.
     DateTime? DataRestitutionRequestedAt = null,
     DateTime? DataRestitutionClosedAt = null,
-    DateTime? DataPurgedAt = null,
-    // Offre GPA, et cycle automatique en cours : l'échéance ne se modifie pas à la main (règle n°17).
-    bool SelfServiceSubscription = false,
-    bool AutomatedSubscription = false
+    DateTime? DataPurgedAt = null
 );
 
 public record SocieteSettingsDto(
