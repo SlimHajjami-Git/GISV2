@@ -77,7 +77,7 @@ import { RegionService } from '../services/region.service';
                   <div class="fa-field">
                     <svg class="pre" viewBox="0 0 24 24" fill="none" stroke="#6B7A94" stroke-width="1.8"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/></svg>
                     <input id="phoneLocal" name="phoneLocal" type="tel" [(ngModel)]="phoneLocal"
-                           placeholder="6 12 34 56 78" autocomplete="tel-national" required>
+                           [placeholder]="phoneExample" autocomplete="tel-national" required>
                   </div>
                 </div>
 
@@ -693,22 +693,35 @@ export class RegisterComponent {
   showPassword2 = false;
   acceptTerms = false;
 
-  /** Indicatifs proposes — la France d'abord, c'est le marche vise. */
+  /**
+   * Indicatifs proposes — la France d'abord, c'est le marche vise. Chaque pays de
+   * `countries` doit avoir le sien. `example` : mobile du pays, sans l'indicatif,
+   * montre en gris dans le champ (jamais enregistre). Le 0 de la Cote d'Ivoire fait
+   * partie du numero.
+   */
   readonly dialCodes = [
-    { code: '+33',  flag: 'FR' },
-    { code: '+32',  flag: 'BE' },
-    { code: '+41',  flag: 'CH' },
-    { code: '+352', flag: 'LU' },
-    { code: '+49',  flag: 'DE' },
-    { code: '+34',  flag: 'ES' },
-    { code: '+39',  flag: 'IT' },
-    { code: '+351', flag: 'PT' },
-    { code: '+31',  flag: 'NL' },
-    { code: '+44',  flag: 'GB' },
-    { code: '+216', flag: 'TN' },
-    { code: '+213', flag: 'DZ' },
-    { code: '+212', flag: 'MA' }
+    { code: '+33',  flag: 'FR', example: '6 12 34 56 78' },
+    { code: '+32',  flag: 'BE', example: '470 12 34 56' },
+    { code: '+41',  flag: 'CH', example: '79 123 45 67' },
+    { code: '+352', flag: 'LU', example: '621 123 456' },
+    { code: '+49',  flag: 'DE', example: '151 23456789' },
+    { code: '+34',  flag: 'ES', example: '612 34 56 78' },
+    { code: '+39',  flag: 'IT', example: '312 345 6789' },
+    { code: '+351', flag: 'PT', example: '912 345 678' },
+    { code: '+31',  flag: 'NL', example: '6 12345678' },
+    { code: '+44',  flag: 'GB', example: '7400 123456' },
+    { code: '+216', flag: 'TN', example: '20 123 456' },
+    { code: '+213', flag: 'DZ', example: '551 23 45 67' },
+    { code: '+212', flag: 'MA', example: '612 34 56 78' },
+    { code: '+1',   flag: 'CA', example: '514 555 0123' },
+    { code: '+221', flag: 'SN', example: '77 123 45 67' },
+    { code: '+225', flag: 'CI', example: '07 12 34 56 78' }
   ];
+
+  /** Exemple de numero de l'indicatif choisi : un « 6 12… » francais sous +216 trompait. */
+  get phoneExample(): string {
+    return this.dialCodes.find(d => d.code === this.dialCode)?.example ?? '';
+  }
 
   firstName = '';
   lastName = '';
