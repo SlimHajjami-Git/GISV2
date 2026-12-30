@@ -230,6 +230,7 @@ public static class SubscriptionEmailTemplates
                   $"Date de début : {Date(c.StartsAtUtc)}",
                   $"Date d'expiration : {Date(c.ExpiresAtUtc)}",
                   $"Montant réglé : {c.Amount}")
+            .P("Vous trouverez votre reçu en pièce jointe.")
             .Button("Accéder à Calypso")
             .P($"Nous vous souhaitons une excellente expérience avec Calypso et restons à votre disposition pour vous accompagner dans la gestion de votre parc automobile : {ContactAddress}.");
         return html.Build("Calypso – Confirmation de votre abonnement", Cordialement, c.BaseUrl,

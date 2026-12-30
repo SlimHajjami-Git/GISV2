@@ -56,6 +56,7 @@ public class ModelesEmailsAbonnementTests
     public void Les_deux_messages_de_paiement_aussi()
     {
         Conforme(Confirmation());
+        WebUtility.HtmlDecode(Confirmation().Html).Should().Contain("Vous trouverez votre reçu en pièce jointe.");
         Conforme(T.PaymentRefused("Sami", "https://calypso.test/"));
         T.PaymentRefused("Sami", "https://calypso.test/").Subject.Should().Be("Calypso – Votre paiement n'a pas abouti");
     }
