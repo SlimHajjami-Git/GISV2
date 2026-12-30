@@ -294,6 +294,24 @@ public class AdminController : ControllerBase
         return Ok(new { message = "Commande rejetée." });
     }
 
+    /// <summary>Historique des relances et messages de paiement envoyés aux clients GPA : lecture seule.</summary>
+    [HttpGet("subscription-messages")]
+    public async Task<ActionResult> GetSubscriptionMessages(
+        [FromQuery] int? companyId, [FromQuery] string? status, [FromQuery] string? search,
+        [FromQuery] int page = 1, [FromQuery] int pageSize = 50, CancellationToken ct = default) =>
+        Ok(await _mediator.Send(
+            new GisAPI.Application.Features.Admin.Subscriptions.Queries.GetSubscriptionMessages.GetSubscriptionMessagesQuery(
+                companyId, status, search, page, pageSize), ct));
+
+    /// <summary>
+    /// Demande de restitution des données reçue par e-mail (inProgress = true), puis traitée (false) :
+    /// tant qu'elle est en cours, les données ne sont pas supprimées.
+    /// </summary>
+    [HttpPut("company/{id}/data-restitution")]
+    public async Task<ActionResult> SetDataRestitution(int id, [FromBody] SetDataRestitutionRequest request, CancellationToken ct) =>
+        Ok(await _mediator.Send(
+            new GisAPI.Application.Features.Admin.Companies.Commands.SetDataRestitution.SetDataRestitutionCommand(id, request.InProgress), ct));
+
     /// <summary>
     /// Interrupteur PAR SOCIÉTÉ de la suspension automatique à l'expiration.
     /// enabled=false : la société expirée n'est jamais bloquée automatiquement
@@ -1493,6 +1511,7 @@ public class CreateAdminCompanyRequest
 
 public record SetAutoSuspendRequest(bool Enabled);
 public record SetApiAccessRequest(bool Enabled);
+public record SetDataRestitutionRequest(bool InProgress);
 
 public record RejectOrderRequest(string? Reason);
 

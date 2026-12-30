@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GisAPI.Application.Common;
 using GisAPI.Application.Common.Interfaces;
 using GisAPI.Domain.Entities;
 using GisAPI.Domain.Exceptions;
@@ -19,8 +20,12 @@ namespace GisAPI.Application.Features.Admin.Companies.Commands.ResetCompanyData;
 /// <paramref name="UploadsRoot"/> est le dossier physique servi sous /uploads (null = ne pas toucher aux fichiers).
 /// <paramref name="DryRun"/> : l'aperçu chiffré — de simples comptages, aucune transaction, aucun verrou ;
 /// le nom n'est alors pas exigé.
+/// <paramref name="EndOfRetention"/> : suppression automatique au terme de la conservation (offre GPA,
+/// J+30 / J+90), lancée par le service de fond et JAMAIS par une route. Ni administrateur ni nom saisi :
+/// l'échéance, la restitution et les paiements sont revérifiés ici, puis dans la transaction.
 /// </summary>
-public record ResetCompanyDataCommand(int CompanyId, string ConfirmName, string? UploadsRoot, bool DryRun = false) : IRequest<ResetCompanyDataResult>;
+public record ResetCompanyDataCommand(int CompanyId, string ConfirmName, string? UploadsRoot, bool DryRun = false,
+    bool EndOfRetention = false) : IRequest<ResetCompanyDataResult>;
 
 public record ResetTableCount(string Table, int Rows);
 
@@ -61,14 +66,22 @@ public class ResetCompanyDataCommandHandler : IRequestHandler<ResetCompanyDataCo
         var started = DateTime.UtcNow;
 
         // Le middleware garde déjà /api/admin ; on ne dépend pas de lui pour une suppression.
-        if (!_tenant.IsSystemAdmin)
+        if (!request.EndOfRetention && !_tenant.IsSystemAdmin)
             throw new ForbiddenAccessException("Seul l'administrateur système peut remettre une société à zéro.");
 
-        var societe = await _context.Societes.IgnoreQueryFilters()
+        var societe = await _context.Societes.IgnoreQueryFilters().AsNoTracking()
+            .Include(s => s.SubscriptionType)
             .FirstOrDefaultAsync(s => s.Id == request.CompanyId, ct)
             ?? throw new NotFoundException("Societe", request.CompanyId);
 
-        if (!request.DryRun && !string.Equals(societe.Name.Trim(), (request.ConfirmName ?? string.Empty).Trim(), StringComparison.Ordinal))
+        if (request.EndOfRetention)
+        {
+            var blocker = SubscriptionDataRetention.IsDue(societe, started)
+                ? await SubscriptionDataRetention.BlockerAsync(_context, societe, ct)
+                : "terme non atteint";
+            if (blocker != null) throw new DomainException($"Suppression automatique refusée : {blocker}.");
+        }
+        else if (!request.DryRun && !string.Equals(societe.Name.Trim(), (request.ConfirmName ?? string.Empty).Trim(), StringComparison.Ordinal))
             throw new DomainException("Le nom saisi ne correspond pas au nom de la société : remise à zéro refusée.");
 
         var catalog = await _store.LoadCatalogAsync(ct);
@@ -90,78 +103,85 @@ public class ResetCompanyDataCommandHandler : IRequestHandler<ResetCompanyDataCo
         var driverAccountsClosed = 0;
         var revocationEnCours = false;
 
-        await _store.BeginTransactionAsync(ct);
-        try
+        // La connexion reprend seule après une coupure (EnableRetryOnFailure) : EF refuse alors toute
+        // transaction ouverte hors de sa stratégie, et la remise à zéro échouait à chaque fois. Rien
+        // n'est rejoué pour autant : une erreur en cours de route annule tout et ressort en clair.
+        await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
-            await CheckGuardsAsync(plan, cid, ct);
-
-            // Témoins, lus dans la même transaction (instantané REPEATABLE READ) : ce qui doit rester
-            // identique, dans la société et chez les autres.
-            var before = await WitnessesAsync(cid, ct);
-
-            // Les fiches chauffeurs vont partir, les comptes chauffeurs (protégés avec users)
-            // restaient actifs avec une session de 90 jours et ne recevaient plus que des 403.
-            // Même règle que la suppression d'une fiche (DeleteDriverCommand) : accès fermé,
-            // rien de supprimé en plus ; les témoins ci-dessous le vérifient.
-            // AVANT les DELETE, pas après (relecture du 21/09/2026, R8c) : en REPEATABLE READ,
-            // ces UPDATE échouent (40001) si un compte a été modifié depuis l'instantané — un
-            // chauffeur qui se connecte, ou dont l'application enregistre son jeton. Placés
-            // après des minutes de DELETE, ils faisaient échouer toute la remise à zéro ;
-            // ici, la fenêtre tombe à quelques millisecondes. Rien n'est validé avant le
-            // COMMIT : l'ordre ne change pas l'atomicité.
-            revocationEnCours = true;
-            driverAccountsClosed = await _store.RevokeDriverAccountsAsync(cid, ct);
-            revocationEnCours = false;
-
-            foreach (var step in plan.Steps)
+            await _store.BeginTransactionAsync(ct);
+            try
             {
-                foreach (var col in step.FileColumns)
+                if (request.EndOfRetention) await ClaimPurgeAsync(societe, started, ct);
+                await CheckGuardsAsync(plan, cid, ct);
+
+                // Témoins, lus dans la même transaction (instantané REPEATABLE READ) : ce qui doit rester
+                // identique, dans la société et chez les autres.
+                var before = await WitnessesAsync(cid, ct);
+
+                // Les fiches chauffeurs vont partir, les comptes chauffeurs (protégés avec users)
+                // restaient actifs avec une session de 90 jours et ne recevaient plus que des 403.
+                // Même règle que la suppression d'une fiche (DeleteDriverCommand) : accès fermé,
+                // rien de supprimé en plus ; les témoins ci-dessous le vérifient.
+                // AVANT les DELETE, pas après (relecture du 21/09/2026, R8c) : en REPEATABLE READ,
+                // ces UPDATE échouent (40001) si un compte a été modifié depuis l'instantané — un
+                // chauffeur qui se connecte, ou dont l'application enregistre son jeton. Placés
+                // après des minutes de DELETE, ils faisaient échouer toute la remise à zéro ;
+                // ici, la fenêtre tombe à quelques millisecondes. Rien n'est validé avant le
+                // COMMIT : l'ordre ne change pas l'atomicité.
+                revocationEnCours = true;
+                driverAccountsClosed = await _store.RevokeDriverAccountsAsync(cid, ct);
+                revocationEnCours = false;
+
+                foreach (var step in plan.Steps)
                 {
-                    var values = await _store.SelectStringsAsync(Q(step.Table), Q(col), step.Where, cid, ct);
-                    files.AddRange(values.SelectMany(ExtractUploadPaths));
+                    foreach (var col in step.FileColumns)
+                    {
+                        var values = await _store.SelectStringsAsync(Q(step.Table), Q(col), step.Where, cid, ct);
+                        files.AddRange(values.SelectMany(ExtractUploadPaths));
+                    }
+
+                    var rows = await _store.ExecuteAsync($"DELETE FROM {Q(step.Table)} WHERE {step.Where}", cid, ct);
+                    if (rows > 0) deleted.Add(new ResetTableCount(step.Table, rows));
                 }
 
-                var rows = await _store.ExecuteAsync($"DELETE FROM {Q(step.Table)} WHERE {step.Where}", cid, ct);
-                if (rows > 0) deleted.Add(new ResetTableCount(step.Table, rows));
+                var after = await WitnessesAsync(cid, ct);
+                if (after != before)
+                    throw new DomainException(
+                        $"Garde-fou déclenché (utilisateurs {before.Users}→{after.Users}, rôles {before.Roles}→{after.Roles}, " +
+                        $"véhicules des autres sociétés {before.OthersVehicles}→{after.OthersVehicles}, dépenses des autres sociétés " +
+                        $"{before.OthersCosts}→{after.OthersCosts}, société {before.Societe}→{after.Societe}) : rien n'a été supprimé.");
+
+                await _store.CommitAsync(ct);
             }
-
-            var after = await WitnessesAsync(cid, ct);
-            if (after != before)
-                throw new DomainException(
-                    $"Garde-fou déclenché (utilisateurs {before.Users}→{after.Users}, rôles {before.Roles}→{after.Roles}, " +
-                    $"véhicules des autres sociétés {before.OthersVehicles}→{after.OthersVehicles}, dépenses des autres sociétés " +
-                    $"{before.OthersCosts}→{after.OthersCosts}, société {before.Societe}→{after.Societe}) : rien n'a été supprimé.");
-
-            await _store.CommitAsync(ct);
-        }
-        catch (DomainException)
-        {
-            await _store.RollbackAsync(ct);
-            throw;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException && IsSerializationFailure(ex))
-        {
-            // 40001 : une ligne lue par l'instantané a été modifiée et validée entre-temps par
-            // une autre transaction. Rien n'est cassé, il suffit de relancer — le dire en
-            // clair plutôt que le texte brut de PostgreSQL.
-            await _store.RollbackAsync(ct);
-            throw new DomainException(revocationEnCours
-                ? "Un compte de la société a été modifié pendant la remise à zéro, relancez-la. Rien n'a été modifié."
-                : "Des données de la société ont été modifiées pendant la remise à zéro, relancez-la. Rien n'a été modifié.");
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            await _store.RollbackAsync(ct);
-            // Une contrainte de la base (23503…) vaut mieux en clair qu'en 500 anonyme : rien n'a été modifié.
-            throw new DomainException("La base a refusé la suppression, rien n'a été modifié : " + ex.GetBaseException().Message);
-        }
+            catch (DomainException)
+            {
+                await _store.RollbackAsync(ct);
+                throw;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException && IsSerializationFailure(ex))
+            {
+                // 40001 : une ligne lue par l'instantané a été modifiée et validée entre-temps par
+                // une autre transaction. Rien n'est cassé, il suffit de relancer — le dire en
+                // clair plutôt que le texte brut de PostgreSQL.
+                await _store.RollbackAsync(ct);
+                throw new DomainException(revocationEnCours
+                    ? "Un compte de la société a été modifié pendant la remise à zéro, relancez-la. Rien n'a été modifié."
+                    : "Des données de la société ont été modifiées pendant la remise à zéro, relancez-la. Rien n'a été modifié.");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                await _store.RollbackAsync(ct);
+                // Une contrainte de la base (23503…) vaut mieux en clair qu'en 500 anonyme : rien n'a été modifié.
+                throw new DomainException("La base a refusé la suppression, rien n'a été modifié : " + ex.GetBaseException().Message);
+            }
+        });
 
         var total = deleted.Sum(d => d.Rows);
         var filesDeleted = DeleteFiles(request.UploadsRoot, files);
         var duration = (long)(DateTime.UtcNow - started).TotalMilliseconds;
 
         // Trace hors société (CompanyId null) : elle survit à une prochaine remise à zéro.
-        _context.AuditLogs.Add(new AuditLog
+        var trace = new AuditLog
         {
             UserId = _tenant.UserId,
             CompanyId = null,
@@ -173,7 +193,15 @@ public class ResetCompanyDataCommandHandler : IRequestHandler<ResetCompanyDataCo
                           $"{driverAccountsClosed} compte(s) chauffeur désactivé(s).",
             NewValues = deleted.ToDictionary(d => d.Table, d => (object)d.Rows),
             Timestamp = DateTime.UtcNow,
-        });
+        };
+        if (request.EndOfRetention)
+        {
+            // Faite par le système, sans personne derrière : le journal affiche « Système ».
+            trace.UserId = null;
+            trace.Action = "company_data_purge";
+            trace.Description = "Données supprimées automatiquement au terme de leur conservation. " + trace.Description;
+        }
+        _context.AuditLogs.Add(trace);
         await _context.SaveChangesAsync(ct);
 
         _logger.LogWarning("Company {CompanyId} ({Name}) reset by user {UserId}: {Rows} rows in {Tables} tables, {Files} files, {DriverAccounts} driver accounts closed, {Ms} ms",
@@ -181,6 +209,22 @@ public class ResetCompanyDataCommandHandler : IRequestHandler<ResetCompanyDataCo
 
         return new ResetCompanyDataResult(cid, societe.Name, deleted, total, filesDeleted, plan.Protected, duration,
             DryRun: false, DriverAccountsClosed: driverAccountsClosed);
+    }
+
+    /// <summary>
+    /// Première écriture de la transaction : marque la société supprimée SI son échéance n'a pas bougé et
+    /// qu'aucune restitution n'est en cours. La ligne reste verrouillée jusqu'au COMMIT : un règlement
+    /// validé juste avant fait tout abandonner, un règlement qui arrive pendant attend son tour.
+    /// </summary>
+    private async Task ClaimPurgeAsync(Societe societe, DateTime now, CancellationToken ct)
+    {
+        var expires = societe.SubscriptionExpiresAt;
+        var claimed = await _context.Societes.IgnoreQueryFilters()
+            .Where(s => s.Id == societe.Id && s.SubscriptionExpiresAt == expires
+                        && (s.DataRestitutionRequestedAt == null || s.DataRestitutionClosedAt != null))
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.DataPurgedAt, now), ct);
+        if (claimed != 1)
+            throw new DomainException("Suppression automatique abandonnée : l'abonnement vient de changer. Rien n'a été supprimé.");
     }
 
     /// <summary>Échec de sérialisation PostgreSQL (SQLSTATE 40001), où qu'il soit dans la chaîne d'exceptions.</summary>

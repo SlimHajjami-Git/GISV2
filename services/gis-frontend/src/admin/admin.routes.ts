@@ -23,6 +23,7 @@ import { AdminDeviceCommandsComponent } from './pages/admin-device-commands.comp
 import { AdminGpsDevicesComponent } from './pages/admin-gps-devices.component';
 import { AdminPaiementTestComponent } from './pages/admin-paiement-test.component';
 import { AdminErrorsComponent } from './pages/admin-errors.component';
+import { AdminRelancesComponent } from './pages/admin-relances.component';
 import { AdminGuard } from './guards/admin.guard';
 
 export const adminRoutes: Routes = [
@@ -35,6 +36,7 @@ export const adminRoutes: Routes = [
   { path: 'clients', component: AdminClientsComponent, canActivate: [AdminGuard] },
   { path: 'clients/:id', component: AdminCompanyDetailsComponent, canActivate: [AdminGuard] },
   { path: 'subscriptions', component: AdminSubscriptionsComponent, canActivate: [AdminGuard] },
+  { path: 'relances', component: AdminRelancesComponent, canActivate: [AdminGuard] },
   { path: 'roles', component: AdminRolesComponent, canActivate: [AdminGuard] },
   { path: 'users', component: AdminUsersComponent, canActivate: [AdminGuard] },
   { path: 'vehicles', component: AdminVehiclesComponent, canActivate: [AdminGuard] },

@@ -209,7 +209,8 @@ public class RegisterCommandHandlerTests
         response.EmailSent.Should().BeTrue();
         mailer.Verify(e => e.SendEmailAsync(
             "sonia@exemple.tn", It.IsAny<string>(), It.IsAny<string>(),
-            It.Is<string>(html => html.Contains(user.EmailVerificationToken!)),
+            It.Is<string>(html => html.Contains(user.EmailVerificationToken!)
+                && html.Contains(GisAPI.Application.Common.SubscriptionEmailTemplates.AccountFooterHtml)),
             It.IsAny<CancellationToken>(),
             // throwOnFailure : sans lui le service absorbe ses erreurs et l'écran
             // annoncerait « email envoyé » même relais injoignable.

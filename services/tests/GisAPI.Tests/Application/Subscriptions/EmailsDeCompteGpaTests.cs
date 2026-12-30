@@ -1,0 +1,74 @@
+using System.Net;
+using System.Text.RegularExpressions;
+using FluentAssertions;
+using GisAPI.Application.Common.Interfaces;
+using GisAPI.Application.Features.Auth.Commands.ForgotPassword;
+using GisAPI.Application.Features.Auth.Commands.ResendConfirmation;
+using GisAPI.Domain.Entities;
+using GisAPI.Tests.Common;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using Xunit;
+
+namespace GisAPI.Tests.Application.Subscriptions;
+
+/// <summary>
+/// Règle n°15 pour les e-mails de compte : mention et adresse de contact, offre GPA seulement.
+/// </summary>
+public class EmailsDeCompteGpaTests
+{
+    private const string Mention = "Merci de ne pas répondre à cet e-mail";
+
+    private static TestGisDbContext Base(string code, string statutCompte = "active")
+    {
+        var ctx = TestDbContextFactory.Create();
+        ctx.SubscriptionTypes.Add(new SubscriptionType { Id = 3, Name = "Offre", Code = code, IsActive = true, YearlyPrice = 36m });
+        var s = TestDataBuilder.CreateSociete(1, 3);
+        ctx.Societes.Add(s);
+        var u = TestDataBuilder.CreateUser(id: 71, companyId: 1, email: "admin@client.test");
+        u.Status = statutCompte;
+        u.Societe = s;
+        ctx.Users.Add(u);
+        ctx.SaveChanges();
+        ctx.ChangeTracker.Clear();
+        return ctx;
+    }
+
+    private static (Mock<IEmailService> mailer, List<string> html) Messagerie()
+    {
+        var html = new List<string>();
+        var m = new Mock<IEmailService>();
+        m.Setup(e => e.SendEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<bool>()))
+            .Callback((string _, string _, string _, string h, CancellationToken _, bool _) => html.Add(h))
+            .Returns(Task.CompletedTask);
+        return (m, html);
+    }
+
+    private static string Texte(string html) => WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]+>", " "));
+
+    [Theory]
+    [InlineData("plan-basique", true)]
+    [InlineData("plan-pro", false)]   // client GPS : son adresse de contact n'est pas celle de l'offre GPA
+    public async Task Mot_de_passe_oublie_la_mention_ne_part_qu_aux_clients_GPA(string code, bool attendue)
+    {
+        var (mailer, html) = Messagerie();
+        await new ForgotPasswordCommandHandler(Base(code), mailer.Object, NullLogger<ForgotPasswordCommandHandler>.Instance)
+            .Handle(new ForgotPasswordCommand("admin@client.test"), CancellationToken.None);
+
+        var texte = Texte(html.Should().ContainSingle().Subject);
+        texte.Contains(Mention).Should().Be(attendue);
+        texte.Contains("contact@belive-calypso.com").Should().Be(attendue);
+        texte.Should().Contain("Choisir un nouveau mot de passe");
+    }
+
+    [Fact]
+    public async Task Renvoi_de_la_confirmation_porte_la_mention()
+    {
+        var (mailer, html) = Messagerie();
+        await new ResendConfirmationCommandHandler(Base("plan-basique", "pending"), mailer.Object, NullLogger<ResendConfirmationCommandHandler>.Instance)
+            .Handle(new ResendConfirmationCommand("admin@client.test"), CancellationToken.None);
+
+        Texte(html.Should().ContainSingle().Subject).Should().Contain(Mention).And.Contain("contact@belive-calypso.com");
+    }
+}

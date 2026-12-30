@@ -142,7 +142,7 @@ export class Fr2DecoComponent {}
               <p>La solution intelligente pour<br>gérer votre parc automobile.</p>
               <div class="fr2-soc">
                 <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6.5 8.5H3.8V20h2.7zM5.1 7.3a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2zM20.2 13.7c0-3-1.6-4.4-3.7-4.4a3.2 3.2 0 0 0-2.9 1.6V8.5H11V20h2.7v-6c0-1.6.8-2.5 2-2.5s1.8.9 1.8 2.5v6h2.7z"/></svg></span>
-                <a href="mailto:contact@belive.tn" aria-label="Écrire à Calypso"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></a>
+                <a href="mailto:contact@belive-calypso.com" aria-label="Écrire à Calypso"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></a>
               </div>
             </div>
             <div>

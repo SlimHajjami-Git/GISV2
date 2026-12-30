@@ -319,7 +319,6 @@ public class OnlinePaymentTests
     {
         var (db, fake, processor, _) = Setup();
         var order = await PendingOrderAsync(db, 300m);
-        var expiryBefore = (await db.Societes.AsNoTracking().SingleAsync(s => s.Id == CompanyId)).SubscriptionExpiresAt!.Value;
         var dto = await processor.StartAsync(CompanyId, UserId, order.Id, null, CancellationToken.None);
         var payment = await db.OnlinePayments.AsNoTracking().SingleAsync();
         fake.Statuses[payment.ProviderOrderId!] = Paid(payment);
@@ -333,14 +332,17 @@ public class OnlinePaymentTests
         var savedOrder = await db.SubscriptionOrders.AsNoTracking().SingleAsync(o => o.Id == order.Id);
         savedOrder.Status.Should().Be("confirmed");
         savedOrder.Note.Should().Contain(dto.Reference);
+        (await db.SubscriptionMessages.AsNoTracking().SingleAsync()).Should().Match<SubscriptionMessage>(
+            m => m.Kind == "paiement_confirme" && m.SubscriptionOrderId == order.Id && m.RecipientEmail == "admin@client.tn");
         var expiryAfter = (await db.Societes.AsNoTracking().SingleAsync(s => s.Id == CompanyId)).SubscriptionExpiresAt!.Value;
-        expiryAfter.Should().BeCloseTo(expiryBefore.AddDays(365), TimeSpan.FromMinutes(1));
+        expiryAfter.Should().BeCloseTo(DateTime.UtcNow.AddYears(1), TimeSpan.FromMinutes(1));
 
         // Écran de retour rechargé, rapprochement en tâche de fond : rien n'est prolongé deux fois.
         await processor.VerifyAsync(payment.Id, CancellationToken.None);
         await processor.VerifyAsync(payment.Id, CancellationToken.None);
         (await db.Societes.AsNoTracking().SingleAsync(s => s.Id == CompanyId)).SubscriptionExpiresAt!.Value
             .Should().Be(expiryAfter);
+        (await db.SubscriptionMessages.CountAsync()).Should().Be(1, "une seule confirmation, même si la banque répond trois fois");
     }
 
     [Fact]
@@ -388,6 +390,8 @@ public class OnlinePaymentTests
         // Le client lit du français ; le motif technique de la banque reste en base pour l'équipe.
         result.Message.Should().Contain("La banque a refusé").And.Contain("Aucun montant").And.NotContain("Carte refusée");
         (await db.OnlinePayments.AsNoTracking().SingleAsync()).ActionDescription.Should().Be("Carte refusée");
+        await processor.VerifyAsync(payment.Id, CancellationToken.None);
+        (await db.SubscriptionMessages.AsNoTracking().SingleAsync()).Kind.Should().Be("paiement_refuse");
         (await db.SubscriptionOrders.AsNoTracking().SingleAsync()).Status.Should().Be("pending");
     }
 
@@ -404,6 +408,7 @@ public class OnlinePaymentTests
 
         result.Status.Should().Be(OnlinePayment.StatusPending);
         (await db.OnlinePayments.AsNoTracking().SingleAsync()).ProviderOrderStatus.Should().Be(0);
+        (await db.SubscriptionMessages.CountAsync()).Should().Be(0);
     }
 
     [Fact]
@@ -609,6 +614,10 @@ public class OnlinePaymentTests
             SubscriptionTypeId = GpaPlanId, SubscriptionStatus = "trial",
             SubscriptionExpiresAt = DateTime.UtcNow.AddDays(5)
         });
+        db.Roles.Add(new Role { Id = 7, Name = "Administrateur", SocieteId = CompanyId, IsCompanyAdmin = true });
+        var admin = TestDataBuilder.CreateUser(id: 71, companyId: CompanyId, email: "admin@client.tn");
+        admin.RoleId = 7;
+        db.Users.Add(admin);
         db.Societes.Add(new Societe { Id = OtherCompanyId, Name = "Autre", Type = "autre", IsActive = true });
         db.SaveChanges();
 

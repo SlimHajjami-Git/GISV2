@@ -14,7 +14,8 @@ public record SubscriptionRenewalDto(
     DateTime NewExpirationDate,
     string BillingCycle,
     decimal Amount,
-    string Status
+    string Status,
+    DateTime StartDate
 );
 
 

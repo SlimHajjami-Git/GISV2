@@ -6,7 +6,8 @@ namespace GisAPI.Middleware;
 
 /// <summary>
 /// Bloque à chaque requête les sociétés dont l'abonnement est suspendu/annulé par
-/// le sys_admin, ou expiré AU-DELÀ de la période de grâce (7 jours). Pendant la
+/// le sys_admin, ou expiré AU-DELÀ de la période de grâce (7 jours ; aucune pour un
+/// essai gratuit). Pendant la
 /// grâce, l'accès est maintenu (la bannière rouge côté client avertit) et le statut
 /// passe à "expired" pour la supervision — sans toucher IsActive, qui est réservé
 /// à la suspension manuelle. Les règles viennent de <see cref="SubscriptionPolicy"/>.
@@ -73,8 +74,10 @@ public class SubscriptionExpirationMiddleware
             return;
         }
 
+        // L'offre est nécessaire : un essai gratuit est bloqué dès son échéance, sans grâce.
         var company = await dbContext.Societes
             .AsNoTracking()
+            .Include(c => c.SubscriptionType)
             .FirstOrDefaultAsync(c => c.Id == companyId);
 
         if (company == null)

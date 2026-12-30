@@ -5,12 +5,21 @@ import { BehaviorSubject, Subscription, timer } from 'rxjs';
 import { environment } from '../environments/environment';
 
 /** Réponse de GET /api/subscriptions/banner (voir SubscriptionPolicy côté API). */
+/** Offre GPA : l'unique adresse de contact du client (règle n°15). Les clients GPS gardent contact@belive.tn. */
+export const CONTACT_GPA = 'contact@belive-calypso.com';
+
 export interface SubscriptionBanner {
   level: 'none' | 'warning' | 'danger' | 'blocked';
   reason: 'active' | 'expiring' | 'grace' | 'expired' | 'suspended' | 'cancelled';
   expiresAt: string | null;
   daysRemaining: number | null;
   graceDaysLeft: number | null;
+  /** Essai gratuit : pas de grâce, l'accès est suspendu dès l'échéance. */
+  isTrial?: boolean;
+  /** Offre GPA : le client renouvelle lui-même. */
+  selfService?: boolean;
+  /** Société bloquée : date jusqu'à laquelle ses données sont conservées. */
+  dataRetainedUntil?: string | null;
 }
 
 /**

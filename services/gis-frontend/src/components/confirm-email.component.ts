@@ -57,7 +57,7 @@ import { RegionService } from '../services/region.service';
           <p class="fa-note">
             <svg viewBox="0 0 24 24" fill="none" stroke="#60A5FA" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8v.5M12 11v5"/></svg>
             À la fin de votre essai, choisissez l'offre qui vous convient<br>
-            ou continuez gratuitement avec vos données.
+            pour continuer à utiliser Calypso avec vos données.
           </p>
 
           <a routerLink="/login" class="fa-btn grad fa-go">

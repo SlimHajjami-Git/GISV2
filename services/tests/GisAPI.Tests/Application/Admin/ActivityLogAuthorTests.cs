@@ -104,6 +104,8 @@ public class ActivityLogAuthorTests
     [InlineData("session")]
     [InlineData("impersonate")]
     [InlineData("company_data_reset")]
+    [InlineData("data_restitution_requested")]
+    [InlineData("data_restitution_closed")]
     [InlineData("creation_vehicle-maintenance")]
     [InlineData("modification_users")]
     public void Toute_action_ecrite_avec_son_auteur_devient_utilisateur_supprime_sans_UserId(string action)
@@ -112,6 +114,11 @@ public class ActivityLogAuthorTests
 
         GetActivityLogsQueryHandler.ResolveUserName(log).Should().Be(GetActivityLogsQueryHandler.DeletedUserLabel);
     }
+
+    [Fact]
+    public void La_suppression_automatique_des_donnees_est_attribuee_au_systeme() =>
+        GetActivityLogsQueryHandler.ResolveUserName(new AuditLog { UserId = null, Action = "company_data_purge" })
+            .Should().Be(GetActivityLogsQueryHandler.SystemLabel);
 
     [Fact]
     public void Un_compte_reference_mais_non_charge_et_un_refus_sans_adresse_ont_un_libelle_explicite()

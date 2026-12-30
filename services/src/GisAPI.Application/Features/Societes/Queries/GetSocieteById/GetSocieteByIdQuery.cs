@@ -59,7 +59,11 @@ public record SocieteDetailDto(
     // le crédit couvre toute l'IA de la société depuis le 22/09/2026. null hors lecture GET.
     IReadOnlyDictionary<string, int>? AiCreditByFeature = null,
     // Accès API ouvert à cette société (migration 065) : faux par défaut.
-    bool ApiAccessEnabled = false
+    bool ApiAccessEnabled = false,
+    // Cycle de vie des données GPA (migration 072) : restitution demandée, traitée ; données supprimées.
+    DateTime? DataRestitutionRequestedAt = null,
+    DateTime? DataRestitutionClosedAt = null,
+    DateTime? DataPurgedAt = null
 );
 
 public record SocieteSettingsDto(

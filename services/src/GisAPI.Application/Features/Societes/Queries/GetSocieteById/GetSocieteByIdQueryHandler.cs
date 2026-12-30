@@ -80,7 +80,10 @@ public class GetSocieteByIdQueryHandler : IRequestHandler<GetSocieteByIdQuery, S
             credit.PercentUsed,
             credit.ResetsAt,
             credit.ByFeature,
-            societe.ApiAccessEnabled
+            societe.ApiAccessEnabled,
+            societe.DataRestitutionRequestedAt,
+            societe.DataRestitutionClosedAt,
+            societe.DataPurgedAt
         );
     }
 }

@@ -1,3 +1,4 @@
+using GisAPI.Application.Common;
 using GisAPI.Application.Common.Interfaces;
 using GisAPI.Application.Features.Auth.Commands.Login;
 using GisAPI.Domain.Common;
@@ -326,6 +327,7 @@ public class RegisterCommandHandler : IRequestHandler<RegisterCommand, RegisterR
   <p style=""font-size:12.5px;color:#94a3b8;margin:18px 0 0;"">
     Vous n'êtes pas à l'origine de cette inscription ? Ignorez ce message, le compte restera inactif.
   </p>
+  {SubscriptionEmailTemplates.AccountFooterHtml}
 </div>";
 
             // throwOnFailure : sans lui, le service absorbe ses erreurs et on

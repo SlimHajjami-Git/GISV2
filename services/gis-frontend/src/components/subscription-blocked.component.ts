@@ -4,6 +4,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
 import { AuthService } from '../services/auth.service';
 import { PermissionService } from '../services/permission.service';
+import { CONTACT_GPA, SubscriptionBanner } from '../services/subscription-status.service';
 import { environment } from '../environments/environment';
 
 /**
@@ -24,12 +25,16 @@ import { environment } from '../environments/environment';
       <svg *ngIf="reason!=='expired'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
       <svg *ngIf="reason==='expired'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
     </div>
-    <h1>{{ reason==='expired' ? 'Abonnement expiré' : 'Abonnement suspendu' }}</h1>
-    <p *ngIf="reason==='expired'">
+    <h1>{{ reason!=='expired' ? 'Abonnement suspendu' : offreGpa ? 'Votre abonnement a expiré' : 'Abonnement expiré' }}</h1>
+    <p *ngIf="reason==='expired' && offreGpa">
+      Votre accès est temporairement suspendu.
+      Renouvelez votre abonnement pour retrouver l'ensemble de vos fonctionnalités et de vos données.
+    </p>
+    <p *ngIf="reason==='expired' && offreGpa && conservation" class="conservation">Vos données sont conservées jusqu'au {{ conservation }}.</p>
+    <p *ngIf="reason==='expired' && !offreGpa">
       L'abonnement de votre société a expiré et la période de régularisation est écoulée.
       L'accès à Calypso est suspendu jusqu'au renouvellement.
     </p>
-    <p *ngIf="peutRegler">Vous pouvez le renouveler dès maintenant : choisissez une formule et passez votre commande.</p>
     <p *ngIf="reason==='expired' && demanderAdministrateur">Demandez à l'administrateur de votre société de renouveler l'abonnement.</p>
     <p *ngIf="reason!=='expired'">
       L'accès de votre société à Calypso a été suspendu.
@@ -39,7 +44,7 @@ import { environment } from '../environments/environment';
     <div class="actions">
       <button class="btn ghost" (click)="logout()">Se déconnecter</button>
       <button class="btn" [class.primary]="!peutRegler" [class.ghost]="peutRegler" (click)="retry()" [disabled]="checking">{{ checking ? 'Vérification…' : 'Réessayer' }}</button>
-      <button *ngIf="peutRegler" class="btn primary" (click)="regler()">Régler mon abonnement</button>
+      <button *ngIf="peutRegler" class="btn primary" (click)="regler()">Renouveler mon abonnement</button>
     </div>
   </div>
 </div>
@@ -81,7 +86,16 @@ import { environment } from '../environments/environment';
 export class SubscriptionBlockedComponent implements OnInit {
   reason = 'suspended';
   checking = false;
-  contactEmail = 'contact@belive.tn';
+  /** Date de fin de conservation des données, en toutes lettres (offre GPA). */
+  conservation = '';
+
+  /** Offre GPA : une seule adresse de contact. Les clients GPS gardent celle de Belive. */
+  get offreGpa(): boolean {
+    return !!this.auth.getCurrentUserSync()?.selfServiceSubscription;
+  }
+  get contactEmail(): string {
+    return this.offreGpa ? CONTACT_GPA : 'contact@belive.tn';
+  }
 
   constructor(private route: ActivatedRoute, private router: Router,
               private http: HttpClient, private auth: AuthService,
@@ -111,6 +125,14 @@ export class SubscriptionBlockedComponent implements OnInit {
 
   ngOnInit(): void {
     this.reason = this.route.snapshot.queryParamMap.get('reason') || 'suspended';
+    if (this.reason === 'expired' && this.offreGpa)
+      this.http.get<SubscriptionBanner>(`${environment.apiUrl}/subscriptions/banner`).subscribe({
+        next: (b) => {
+          if (b?.dataRetainedUntil)
+            this.conservation = new Date(b.dataRetainedUntil).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+        },
+        error: () => { /* la page reste utile sans la date */ }
+      });
   }
 
   retry(): void {

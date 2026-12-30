@@ -1,4 +1,6 @@
+using GisAPI.Application.Common;
 using GisAPI.Application.Common.Interfaces;
+using GisAPI.Application.Features.Auth.Commands.Login;
 using GisAPI.Application.Features.Subscriptions.Commands.RenewSubscription;
 using GisAPI.Domain.Entities;
 using GisAPI.Domain.Exceptions;
@@ -145,7 +147,7 @@ public class CreateSubscriptionOrderCommandHandler
 
         if (!SelfPurchasablePlanCodes.Contains(plan.Code))
             throw new DomainException(
-                "Cette offre inclut du matériel GPS : contactez-nous pour la souscrire, "
+                $"Cette offre inclut du matériel GPS : écrivez à {SubscriptionEmailTemplates.ContactAddress} pour la souscrire, "
                 + "nous organisons la configuration avec vous.");
 
         var cycle = (request.BillingCycle ?? "").ToLowerInvariant();
@@ -420,8 +422,16 @@ public class ConfirmSubscriptionOrderCommandHandler
                 throw new DomainException(SubscriptionOrderTransitions.AlreadyProcessed(status));
             }
 
-            await _mediator.Send(new RenewSubscriptionCommand(
+            var renewal = await _mediator.Send(new RenewSubscriptionCommand(
                 current.CompanyId, current.BillingCycle, current.SubscriptionTypeId), ct);
+
+            // Confirmation au client de l'offre GPA (règle n°19), dans la même transaction : elle est
+            // déposée une fois et une seule, même si la banque ou un opérateur confirme deux fois.
+            var societe = await _context.Societes.IgnoreQueryFilters().AsNoTracking()
+                .Include(s => s.SubscriptionType).FirstAsync(s => s.Id == current.CompanyId, ct);
+            if (LoginCommandHandler.IsSelfServiceSubscription(societe))
+                await SubscriptionMessageQueue.QueuePaymentConfirmedAsync(
+                    _context, societe, current.Id, renewal.StartDate, renewal.NewExpirationDate, now, ct);
             await tx.CommitAsync(ct);
 
             current.Status = "confirmed";

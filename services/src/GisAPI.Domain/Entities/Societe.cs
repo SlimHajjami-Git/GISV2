@@ -91,6 +91,18 @@ public class Societe : AuditableEntity
     [Column("api_access_enabled")]
     public bool ApiAccessEnabled { get; set; }
 
+    // Cycle de vie des données (offre GPA, migration 072). Demande de restitution reçue à
+    // contact@belive-calypso.com, puis traitée : tant qu'elle est en cours, rien n'est supprimé.
+    [Column("data_restitution_requested_at")]
+    public DateTime? DataRestitutionRequestedAt { get; set; }
+
+    [Column("data_restitution_closed_at")]
+    public DateTime? DataRestitutionClosedAt { get; set; }
+
+    // Suppression automatique des données métier (J+30 après un essai, J+90 après un abonnement).
+    [Column("data_purged_at")]
+    public DateTime? DataPurgedAt { get; set; }
+
     // Navigation collections
     public ICollection<User> Users { get; set; } = new List<User>();
     public ICollection<Role> Roles { get; set; } = new List<Role>();

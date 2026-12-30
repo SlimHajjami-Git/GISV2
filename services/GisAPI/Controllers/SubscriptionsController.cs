@@ -54,17 +54,31 @@ public class SubscriptionsController : ControllerBase
     public async Task<ActionResult> GetBanner()
     {
         var companyId = GetCompanyId();
-        var company = await _context.Societes.AsNoTracking().FirstOrDefaultAsync(c => c.Id == companyId);
+        // L'offre est nécessaire : elle distingue l'essai gratuit, qui n'a pas de grâce.
+        var company = await _context.Societes.AsNoTracking()
+            .Include(c => c.SubscriptionType)
+            .FirstOrDefaultAsync(c => c.Id == companyId);
         if (company == null) return Ok(new { level = "none", reason = "active" });
 
         var s = GisAPI.Application.Common.SubscriptionPolicy.Evaluate(company, DateTime.UtcNow);
+        var trial = GisAPI.Application.Common.SubscriptionPolicy.IsTrial(company);
+        // Écran de suspension (règle n°9) : jusqu'à quand les données sont conservées. Rien à annoncer
+        // hors offre GPA, après leur suppression, ni pendant une restitution (suppression suspendue).
+        var dataRetainedUntil = s is { IsBlocked: true, Reason: "expired", ExpiresAt: DateTime expires }
+            && GisAPI.Application.Common.SubscriptionReminders.InScope(company)
+            && !GisAPI.Application.Common.SubscriptionReminders.IsPurged(company)
+            && !GisAPI.Application.Common.SubscriptionReminders.RestitutionInProgress(company)
+            ? GisAPI.Application.Common.SubscriptionReminders.DeletionAt(expires, trial) : (DateTime?)null;
         return Ok(new
         {
             level = s.Level,
             reason = s.Reason,
             expiresAt = s.ExpiresAt,
             daysRemaining = s.DaysRemaining,
-            graceDaysLeft = s.GraceDaysLeft
+            graceDaysLeft = s.GraceDaysLeft,
+            isTrial = trial,
+            selfService = GisAPI.Application.Features.Auth.Commands.Login.LoginCommandHandler.IsSelfServiceSubscription(company),
+            dataRetainedUntil = dataRetainedUntil > DateTime.UtcNow ? dataRetainedUntil : null
         });
     }
 
@@ -112,7 +126,7 @@ public class SubscriptionsController : ControllerBase
         // règlements se font hors application, LastPaymentAt peut rester vide
         // à vie (cf. commentaire de IsSelfServiceSubscription).
         // Règle partagée avec les rappels d'échéance envoyés au client.
-        var isTrial = GisAPI.Application.Common.SubscriptionReminders.IsTrial(company);
+        var isTrial = GisAPI.Application.Common.SubscriptionPolicy.IsTrial(company);
 
         return Ok(new
         {

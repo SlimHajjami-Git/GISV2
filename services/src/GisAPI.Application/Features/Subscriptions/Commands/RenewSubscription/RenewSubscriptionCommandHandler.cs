@@ -1,4 +1,6 @@
+using GisAPI.Application.Common;
 using GisAPI.Application.Common.Interfaces;
+using GisAPI.Application.Features.Auth.Commands.Login;
 using GisAPI.Domain.Exceptions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -20,6 +22,9 @@ public class RenewSubscriptionCommandHandler : IRequestHandler<RenewSubscription
             .Include(s => s.SubscriptionType)
             .FirstOrDefaultAsync(s => s.Id == request.SocieteId, ct)
             ?? throw new NotFoundException("Societe", request.SocieteId);
+
+        // Lu AVANT tout changement d'offre et de règlement : après, la société n'est plus en essai.
+        var firstSubscription = SubscriptionPolicy.IsTrial(societe);
 
         // Update subscription type if requested
         if (request.NewSubscriptionTypeId.HasValue)
@@ -77,12 +82,23 @@ public class RenewSubscriptionCommandHandler : IRequestHandler<RenewSubscription
             }
         }
 
-        // Calculate new expiration from current expiration or now
-        var startDate = societe.SubscriptionExpiresAt > DateTime.UtcNow 
-            ? societe.SubscriptionExpiresAt.Value 
+        // Départ (règle n°18) : renouvellement avant l'échéance → à la suite, aucun jour payé perdu ;
+        // pendant la grâce ou après suspension → aujourd'hui ; premier abonnement → aujourd'hui aussi,
+        // l'essai gratuit s'arrête au règlement.
+        var startDate = !firstSubscription && societe.SubscriptionExpiresAt > DateTime.UtcNow
+            ? societe.SubscriptionExpiresAt.Value
             : DateTime.UtcNow;
 
-        societe.SubscriptionExpiresAt = startDate.AddDays(daysToAdd);
+        // Offre GPA : 6 mois ou 1 an de date à date (180 jours en feraient perdre deux à cinq).
+        societe.SubscriptionExpiresAt = LoginCommandHandler.IsSelfServiceSubscription(societe)
+            ? request.BillingCycle.ToLowerInvariant() switch
+            {
+                "semiannual" => startDate.AddMonths(6),
+                "yearly" => startDate.AddYears(1),
+                _ => startDate.AddDays(daysToAdd)
+            }
+            : startDate.AddDays(daysToAdd);
+        if (firstSubscription) societe.SubscriptionStartedAt = startDate;
         societe.BillingCycle = request.BillingCycle;
         societe.SubscriptionStatus = "active";
         societe.IsActive = true;
@@ -98,7 +114,8 @@ public class RenewSubscriptionCommandHandler : IRequestHandler<RenewSubscription
             societe.SubscriptionExpiresAt.Value,
             societe.BillingCycle,
             amount,
-            "renewed"
+            "renewed",
+            startDate
         );
     }
 }

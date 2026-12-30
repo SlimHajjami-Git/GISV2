@@ -1,3 +1,4 @@
+using GisAPI.Application.Features.Auth.Commands.Login;
 using GisAPI.Domain.Entities;
 
 namespace GisAPI.Application.Common;
@@ -9,6 +10,7 @@ namespace GisAPI.Application.Common;
 ///  - avertissement à J-30 (bannière ambre, admins société),
 ///  - urgence à J-7 (bannière rouge, tous les utilisateurs),
 ///  - expiration → période de GRÂCE de 7 jours (accès maintenu, bannière rouge),
+///    SAUF fin d'essai gratuit : bloqué dès l'échéance (29/12/2026),
 ///  - au-delà de la grâce, ou suspension manuelle par le sys_admin → accès bloqué.
 /// </summary>
 public static class SubscriptionPolicy
@@ -27,6 +29,20 @@ public static class SubscriptionPolicy
     {
         public bool IsBlocked => Level == "blocked";
     }
+
+    /// <summary>
+    /// Essai gratuit : offre en libre-service, rien n'a jamais été réglé, et l'échéance a
+    /// la taille d'un essai (31 jours au plus depuis le départ) — sans cette borne, un
+    /// client GPA installé à la main avec un an d'échéance (règlements hors application)
+    /// serait étiqueté « essai » à vie. Même règle que l'écran Abonnement.
+    /// <para>Exige <see cref="Societe.SubscriptionType"/> CHARGÉ : sans lui, un essai passe
+    /// pour un abonnement et retrouve la période de grâce.</para>
+    /// </summary>
+    public static bool IsTrial(Societe s) =>
+        LoginCommandHandler.IsSelfServiceSubscription(s)
+        && s.LastPaymentAt == null
+        && s.SubscriptionExpiresAt.HasValue
+        && (s.SubscriptionExpiresAt.Value - s.SubscriptionStartedAt).TotalDays <= 31;
 
     public static State Evaluate(Societe s, DateTime nowUtc) => Evaluate(s, nowUtc, TimeZoneInfo.Local);
 
@@ -75,7 +91,9 @@ public static class SubscriptionPolicy
         var days = DaysRemaining(expires, nowUtc)!.Value;
         if (expires <= nowUtc)
         {
-            var graceLeft = GraceDays + days; // days est négatif après expiration
+            // Essai gratuit : 7 jours et pas un de plus, le client règle pour continuer.
+            // La grâce reste acquise à qui a déjà payé, le temps de son renouvellement.
+            var graceLeft = (IsTrial(s) ? 0 : GraceDays) + days; // days est négatif après expiration
             if (graceLeft > 0)
                 return new State("danger", "grace", expires, days, graceLeft);
             // Suspension automatique désactivée pour cette société (choix du
