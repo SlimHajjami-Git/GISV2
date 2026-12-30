@@ -23,6 +23,9 @@ public class RenewSubscriptionCommandHandler : IRequestHandler<RenewSubscription
             .FirstOrDefaultAsync(s => s.Id == request.SocieteId, ct)
             ?? throw new NotFoundException("Societe", request.SocieteId);
 
+        if (request.Manual && SubscriptionReminders.ManualChangeRefusal(societe) is string refusal)
+            throw new DomainException(refusal);
+
         // Lu AVANT tout changement d'offre et de règlement : après, la société n'est plus en essai.
         var firstSubscription = SubscriptionPolicy.IsTrial(societe);
 

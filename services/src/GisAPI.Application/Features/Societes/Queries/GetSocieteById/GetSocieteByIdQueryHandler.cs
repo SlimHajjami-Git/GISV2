@@ -1,5 +1,7 @@
+using GisAPI.Application.Common;
 using GisAPI.Application.Common.Interfaces;
 using GisAPI.Application.Features.AiCredits;
+using GisAPI.Application.Features.Auth.Commands.Login;
 using GisAPI.Domain.Exceptions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -83,7 +85,9 @@ public class GetSocieteByIdQueryHandler : IRequestHandler<GetSocieteByIdQuery, S
             societe.ApiAccessEnabled,
             societe.DataRestitutionRequestedAt,
             societe.DataRestitutionClosedAt,
-            societe.DataPurgedAt
+            societe.DataPurgedAt,
+            LoginCommandHandler.IsSelfServiceSubscription(societe),
+            SubscriptionReminders.ManualChangeRefusal(societe) != null
         );
     }
 }

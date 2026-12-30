@@ -221,7 +221,8 @@ type CompanyRole = Role & { userCount?: number };
               </p>
             </div>
           </div>
-          <div class="scan-quota-form">
+          <p class="scan-quota-hint" *ngIf="subAutomatique">Offre GPA : l'échéance, la suspension et la réactivation sont automatiques. Pour un virement reçu, confirmez la commande du client dans <strong>Abonnements</strong>, « Commandes clients » : il reçoit alors sa confirmation et son reçu.</p>
+          <div class="scan-quota-form" *ngIf="!subAutomatique">
             <input type="date" [(ngModel)]="subExpiryInput" />
             <button class="btn-secondary" (click)="saveSubscriptionExpiry()" [disabled]="subSaving">{{ subSaving ? 'Enregistrement…' : 'Enregistrer' }}</button>
             <button class="btn-paid" (click)="markPaid()" [disabled]="subPaying">
@@ -229,7 +230,7 @@ type CompanyRole = Role & { userCount?: number };
               {{ subPaying ? 'Traitement…' : 'Marquer comme payé' }}
             </button>
           </div>
-          <p class="scan-quota-hint">« Marquer comme payé » prolonge d'un cycle ({{ cycleLabel }}) à partir de l'échéance courante — ou d'aujourd'hui si elle est dépassée — et enregistre le paiement à la date du jour.</p>
+          <p class="scan-quota-hint" *ngIf="!subAutomatique">« Marquer comme payé » prolonge d'un cycle ({{ cycleLabel }}) à partir de l'échéance courante — ou d'aujourd'hui si elle est dépassée — et enregistre le paiement à la date du jour.</p>
           <p class="scan-quota-msg" *ngIf="subMsg">{{ subMsg }}</p>
         </div>
 
@@ -245,6 +246,7 @@ type CompanyRole = Role & { userCount?: number };
               <h3>Suspension automatique à l'expiration</h3>
               <p *ngIf="autoSuspendEnabled">Activée — blocage automatique {{ 7 }} jours après l'expiration de l'abonnement (période de grâce), dès la fin d'un essai gratuit.</p>
               <p *ngIf="!autoSuspendEnabled">Désactivée — cette société n'est <strong>jamais bloquée automatiquement</strong> : bannière rouge permanente une fois expirée, marquée impayée, mais l'accès reste ouvert. Seule votre suspension manuelle coupe.</p>
+              <p *ngIf="offreGpa">Offre GPA : à désactiver <strong>uniquement pour un compte de démonstration</strong>. Il ne reçoit alors ni relance, ni suspension, ni suppression de ses données.</p>
             </div>
             <label class="auto-suspend-switch">
               <input type="checkbox" [checked]="autoSuspendEnabled" (change)="toggleAutoSuspend($event)" [disabled]="autoSuspendSaving" />
@@ -2643,6 +2645,8 @@ export class AdminCompanyDetailsComponent implements OnInit, OnDestroy {
         this.subLastPaymentAt = (s as any)?.lastPaymentAt ?? null;
         this.subNextAmount = (s as any)?.nextPaymentAmount ?? null;
         this.subBillingCycle = (s as any)?.billingCycle || 'yearly';
+        this.offreGpa = (s as any)?.selfServiceSubscription === true;
+        this.subAutomatique = (s as any)?.automatedSubscription === true;
         this.cdr.detectChanges();
       },
       error: (err) => console.error('Error loading scan quota:', err)
@@ -2656,6 +2660,9 @@ export class AdminCompanyDetailsComponent implements OnInit, OnDestroy {
   subLastPaymentAt: string | null = null;
   subNextAmount: number | null = null;
   subBillingCycle = 'yearly';
+  /** Offre GPA ; cycle automatique en cours : ni échéance ni règlement posés à la main (règle n°17). */
+  offreGpa = false;
+  subAutomatique = false;
   subSaving = false;
   subPaying = false;
   subMsg = '';
@@ -2692,7 +2699,7 @@ export class AdminCompanyDetailsComponent implements OnInit, OnDestroy {
         setTimeout(() => { this.subMsg = ''; this.cdr.detectChanges(); }, 2500);
         this.loadCompanyDetails();          // rafraîchit le badge de statut du header
       },
-      error: () => { this.subSaving = false; this.subMsg = "L'enregistrement a échoué. Réessayez."; this.cdr.detectChanges(); }
+      error: (err) => { this.subSaving = false; this.subMsg = err?.error?.message || "L'enregistrement a échoué. Réessayez."; this.cdr.detectChanges(); }
     });
   }
 
@@ -2713,7 +2720,7 @@ export class AdminCompanyDetailsComponent implements OnInit, OnDestroy {
         this.loadScanQuota();               // recharge échéance/paiement affichés
         this.loadCompanyDetails();          // rafraîchit le badge de statut du header
       },
-      error: () => { this.subPaying = false; this.subMsg = 'Le renouvellement a échoué. Réessayez.'; this.cdr.detectChanges(); }
+      error: (err) => { this.subPaying = false; this.subMsg = err?.error?.message || 'Le renouvellement a échoué. Réessayez.'; this.cdr.detectChanges(); }
     });
   }
 
@@ -2808,6 +2815,7 @@ export class AdminCompanyDetailsComponent implements OnInit, OnDestroy {
         this.autoSuspendSaving = false;
         this.autoSuspendEnabled = r?.autoSuspendEnabled ?? enabled;
         input.checked = this.autoSuspendEnabled;
+        this.loadScanQuota();               // offre GPA : l'échéance redevient modifiable ou non
         this.autoSuspendMsg = this.autoSuspendEnabled
           ? 'Suspension automatique activée.'
           : 'Suspension automatique désactivée — cette société ne sera jamais bloquée automatiquement.';
