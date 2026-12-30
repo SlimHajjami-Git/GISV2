@@ -47,6 +47,10 @@
     <None Include="GeoIp/dbip-country-lite.mmdb" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Logo du reçu de règlement : dans la DLL, donc jamais absent du conteneur. -->
+    <EmbeddedResource Include="Assets\belive-logo.png" LogicalName="belive-logo.png" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="GisAPI.Tests" />
   </ItemGroup>
 
